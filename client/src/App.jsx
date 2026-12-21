@@ -560,7 +560,7 @@ function Shell() {
             </div>
           ) : (
             <>
-              {current.key === 'dashboard' && <Dashboard data={data} onNavigate={setPage} isAdmin={isAdmin} />}
+              {current.key === 'dashboard' && <Dashboard data={data} onNavigate={setPage} isAdmin={isAdmin} reload={reload} />}
               {current.key === 'pos' && <POS data={data} reload={reload} />}
               {current.key === 'invoices' && (
                 <Invoices settings={data.settings} customers={data.customers} isAdmin={isAdmin} />

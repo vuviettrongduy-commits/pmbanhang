@@ -26,7 +26,7 @@ import {
 } from 'lucide-react';
 import { api } from '../api';
 import { fmt, num, fmtShort, fmtDate, rangeFromPreset, PRESET_LABEL, custTypeLabel } from '../format';
-import { Card, Badge, EmptyState } from '../components/ui';
+import { Card, Badge, Modal, EmptyState, useToast } from '../components/ui';
 import Donut, { BarList } from '../components/Donut';
 
 const PRESETS = ['today', 'yesterday', 'last7', 'this_month', 'last_month', 'this_year', 'all', 'custom'];
@@ -144,13 +144,36 @@ function FinancialDayBars({ data = [] }) {
   );
 }
 
-export default function Dashboard({ data, onNavigate, isAdmin = true }) {
+export default function Dashboard({ data, onNavigate, isAdmin = true, reload }) {
+  const toast = useToast();
   const [preset, setPreset] = useState(isAdmin ? 'all' : 'today');
   const [custom, setCustom] = useState({ from: '', to: '' });
   const [dash, setDash] = useState(null);
   const [loading, setLoading] = useState(true);
   const [err, setErr] = useState('');
   const [tick, setTick] = useState(0);   // bam "Thu lai" -> tang len de goi lai API
+  const [payingSup, setPayingSup] = useState(null); // { supplier, amount, note }
+
+  const supDebtors = useMemo(
+    () => (data.suppliers || []).filter(s => (s.debt || 0) > 0).sort((a, b) => b.debt - a.debt),
+    [data.suppliers],
+  );
+  const totalSupDebt = useMemo(
+    () => supDebtors.reduce((s, x) => s + (Number(x.debt) || 0), 0),
+    [supDebtors],
+  );
+
+  const doPaySup = async () => {
+    const amount = Number(payingSup.amount) || 0;
+    if (amount <= 0) { toast('Số tiền trả phải lớn hơn 0'); return; }
+    try {
+      await api.suppliers.pay(payingSup.supplier.id, { amount, note: payingSup.note });
+      toast(`Đã trả ${fmt(amount)} cho ${payingSup.supplier.name}`);
+      setPayingSup(null);
+      if (reload) await reload();
+      setTick(t => t + 1);
+    } catch (e) { toast(e.message); }
+  };
 
   const range = useMemo(
     () => (preset === 'custom' ? custom : rangeFromPreset(preset)),
@@ -283,6 +306,37 @@ export default function Dashboard({ data, onNavigate, isAdmin = true }) {
 
         <div className="grid-2">
           <Card
+            title="Nợ Nhà phân phối (Shop nợ)"
+            sub={`${supDebtors.length} NPP · Tổng ${fmt(totalSupDebt)}`}
+            icon={CreditCard}
+            right={<button className="btn ghost sm" onClick={() => onNavigate('products')}>QL Kho</button>}
+          >
+            {!supDebtors.length ? (
+              <EmptyState icon={<CreditCard size={24} style={{ color: 'var(--green)' }} />} title="Shop không nợ NPP nào" />
+            ) : (
+              <div className="table-wrap">
+                <table>
+                  <thead><tr><th>Nhà phân phối</th><th className="money">Shop nợ</th><th className="center">Thao tác</th></tr></thead>
+                  <tbody>
+                    {supDebtors.slice(0, 5).map(s => (
+                      <tr key={s.id}>
+                        <td>
+                          <b>{s.name}</b>
+                          {s.phone && <div style={{ fontSize: 11, color: 'var(--muted)' }}>{s.phone}</div>}
+                        </td>
+                        <td className="money" style={{ color: 'var(--red)', fontWeight: 700 }}>{fmt(s.debt)}</td>
+                        <td className="center">
+                          <button className="btn ghost sm" onClick={() => setPayingSup({ supplier: s, amount: s.debt, note: 'Trả nợ nhập hàng' })}>Trả nợ</button>
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            )}
+          </Card>
+
+          <Card
             title="Khách hàng đang nợ"
             sub={`${k?.debtorCount || 0} khách`}
             icon={CreditCard}
@@ -337,6 +391,42 @@ export default function Dashboard({ data, onNavigate, isAdmin = true }) {
             )}
           </Card>
         </div>
+
+        {payingSup && (
+          <Modal
+            title={`Trả nợ NPP — ${payingSup.supplier.name}`}
+            onClose={() => setPayingSup(null)}
+            footer={
+              <>
+                <button className="btn ghost" onClick={() => setPayingSup(null)}>Hủy</button>
+                <button className="btn green" onClick={doPaySup}>Xác nhận trả nợ</button>
+              </>
+            }
+          >
+            <div className="summary-box mb12">
+              <div className="summary-row">
+                <span>Nợ hiện tại phải trả</span>
+                <b style={{ color: 'var(--red)' }}>{fmt(payingSup.supplier.debt)}</b>
+              </div>
+            </div>
+            <div className="form-row mb12">
+              <div>
+                <label className="lbl">Số tiền trả (đ) *</label>
+                <input className="field" type="number" min="1" max={payingSup.supplier.debt} autoFocus
+                  value={payingSup.amount}
+                  onChange={e => setPayingSup(p => ({ ...p, amount: e.target.value }))} />
+              </div>
+              <div>
+                <label className="lbl">Ghi chú</label>
+                <input className="field" value={payingSup.note}
+                  onChange={e => setPayingSup(p => ({ ...p, note: e.target.value }))} />
+              </div>
+            </div>
+            <div className="hint">
+              Nợ còn lại sau khi trả: <b>{fmt(Math.max(0, payingSup.supplier.debt - (Number(payingSup.amount) || 0)))}</b>
+            </div>
+          </Modal>
+        )}
       </>
     );
   }
@@ -931,6 +1021,95 @@ export default function Dashboard({ data, onNavigate, isAdmin = true }) {
         )}
       </Card>
       </div>
+
+      {/* ============ HÀNG 4: NỢ SHOP PHẢI TRẢ NHÀ PHÂN PHỐI ============ */}
+      <Card
+        title="Nợ của Shop với Nhà phân phối"
+        sub={`${supDebtors.length} nhà phân phối đang có nợ · Tổng ${fmt(totalSupDebt)}`}
+        icon={CreditCard}
+        className="mb14"
+        right={
+          <button className="btn ghost sm" onClick={() => onNavigate('products')}>
+            Quản lý NPP
+          </button>
+        }
+      >
+        {!supDebtors.length ? (
+          <EmptyState
+            icon={<CreditCard size={28} style={{ color: 'var(--green)' }} />}
+            title="Shop không nợ Nhà phân phối nào"
+            desc="Các khoản nợ nhập hàng từ Nhà phân phối sẽ hiển thị tại đây."
+          />
+        ) : (
+          <div className="table-wrap">
+            <table>
+              <thead>
+                <tr>
+                  <th>Nhà phân phối</th>
+                  <th>Điện thoại</th>
+                  <th>Ghi chú</th>
+                  <th className="money">Shop còn nợ</th>
+                  <th className="center">Thao tác</th>
+                </tr>
+              </thead>
+              <tbody>
+                {supDebtors.map(s => (
+                  <tr key={s.id}>
+                    <td><b>{s.name}</b></td>
+                    <td>{s.phone || '—'}</td>
+                    <td style={{ fontSize: 12, color: 'var(--muted)' }}>{s.note || '—'}</td>
+                    <td className="money" style={{ color: 'var(--red)', fontWeight: 700 }}>{fmt(s.debt)}</td>
+                    <td className="center">
+                      <button
+                        className="btn ghost sm"
+                        onClick={() => setPayingSup({ supplier: s, amount: s.debt, note: 'Trả nợ nhập hàng' })}
+                      >
+                        Trả nợ
+                      </button>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
+      </Card>
+
+      {payingSup && (
+        <Modal
+          title={`Trả nợ NPP — ${payingSup.supplier.name}`}
+          onClose={() => setPayingSup(null)}
+          footer={
+            <>
+              <button className="btn ghost" onClick={() => setPayingSup(null)}>Hủy</button>
+              <button className="btn green" onClick={doPaySup}>Xác nhận trả nợ</button>
+            </>
+          }
+        >
+          <div className="summary-box mb12">
+            <div className="summary-row">
+              <span>Nợ hiện tại phải trả</span>
+              <b style={{ color: 'var(--red)' }}>{fmt(payingSup.supplier.debt)}</b>
+            </div>
+          </div>
+          <div className="form-row mb12">
+            <div>
+              <label className="lbl">Số tiền trả (đ) *</label>
+              <input className="field" type="number" min="1" max={payingSup.supplier.debt} autoFocus
+                value={payingSup.amount}
+                onChange={e => setPayingSup(p => ({ ...p, amount: e.target.value }))} />
+            </div>
+            <div>
+              <label className="lbl">Ghi chú</label>
+              <input className="field" value={payingSup.note}
+                onChange={e => setPayingSup(p => ({ ...p, note: e.target.value }))} />
+            </div>
+          </div>
+          <div className="hint">
+            Nợ còn lại sau khi trả: <b>{fmt(Math.max(0, payingSup.supplier.debt - (Number(payingSup.amount) || 0)))}</b>
+          </div>
+        </Modal>
+      )}
     </>
   );
 }
