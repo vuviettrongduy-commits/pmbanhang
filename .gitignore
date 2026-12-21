@@ -1,0 +1,10 @@
+node_modules/
+client/dist/
+dist-exe/
+server/data/db.json
+backups/
+.env
+.env.*
+*.log
+tools/*.exe
+.data-backup-*/

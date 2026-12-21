@@ -1,0 +1,888 @@
+{
+ "categories": [
+  {
+   "id": "DM-01",
+   "name": "Tủ lạnh",
+   "type": "quantity",
+   "unit": "cái",
+   "desc": "Tủ lạnh các loại"
+  },
+  {
+   "id": "DM-02",
+   "name": "Máy giặt",
+   "type": "quantity",
+   "unit": "cái",
+   "desc": "Máy giặt cửa ngang/đứng"
+  },
+  {
+   "id": "DM-03",
+   "name": "Điều hòa",
+   "type": "quantity",
+   "unit": "bộ",
+   "desc": "Điều hòa nhiệt độ"
+  },
+  {
+   "id": "DM-04",
+   "name": "Tivi",
+   "type": "quantity",
+   "unit": "cái",
+   "desc": "Tivi các kích cỡ"
+  },
+  {
+   "id": "DM-05",
+   "name": "Gia dụng nhỏ",
+   "type": "quantity",
+   "unit": "cái",
+   "desc": "Đồ gia dụng nhỏ"
+  },
+  {
+   "id": "DM-06",
+   "name": "Bếp & Nồi",
+   "type": "quantity",
+   "unit": "cái",
+   "desc": "Thiết bị nhà bếp"
+  },
+  {
+   "id": "DM-07",
+   "name": "Dây điện",
+   "type": "length",
+   "unit": "m",
+   "desc": "Dây điện bán theo mét"
+  },
+  {
+   "id": "DM-08",
+   "name": "Gạo & Ngũ cốc",
+   "type": "weight",
+   "unit": "kg",
+   "desc": "Bán theo cân nặng"
+  }
+ ],
+ "products": [
+  {
+   "id": "TL-001",
+   "name": "Tủ lạnh Panasonic 320L Inverter",
+   "cat": "DM-01",
+   "brand": "Panasonic",
+   "cost": 10500000,
+   "price": 13500000,
+   "stock": 13,
+   "spec": "",
+   "priceRetail": 13500000,
+   "priceWholesale": 13500000,
+   "priceAgent": 13500000
+  },
+  {
+   "id": "TL-002",
+   "name": "Tủ lạnh Samsung 230L",
+   "cat": "DM-01",
+   "brand": "Samsung",
+   "cost": 7200000,
+   "price": 9400000,
+   "stock": 4,
+   "spec": "",
+   "priceRetail": 9400000,
+   "priceWholesale": 9400000,
+   "priceAgent": 9400000
+  },
+  {
+   "id": "TL-003",
+   "name": "Tủ lạnh LG 450L Side by side",
+   "cat": "DM-01",
+   "brand": "LG",
+   "cost": 19800000,
+   "price": 24900000,
+   "stock": 0,
+   "spec": "",
+   "priceRetail": 24900000,
+   "priceWholesale": 24900000,
+   "priceAgent": 24900000
+  },
+  {
+   "id": "TL-004",
+   "name": "Tủ lạnh Toshiba 180L",
+   "cat": "DM-01",
+   "brand": "Toshiba",
+   "cost": 5200000,
+   "price": 6900000,
+   "stock": 8,
+   "spec": "",
+   "priceRetail": 6900000,
+   "priceWholesale": 6900000,
+   "priceAgent": 6900000
+  },
+  {
+   "id": "MG-001",
+   "name": "Máy giặt LG 9kg Inverter",
+   "cat": "DM-02",
+   "brand": "LG",
+   "cost": 6500000,
+   "price": 8400000,
+   "stock": 20,
+   "spec": "",
+   "priceRetail": 8400000,
+   "priceWholesale": 8400000,
+   "priceAgent": 8400000
+  },
+  {
+   "id": "MG-002",
+   "name": "Máy giặt Samsung 8kg",
+   "cat": "DM-02",
+   "brand": "Samsung",
+   "cost": 5400000,
+   "price": 7100000,
+   "stock": 0,
+   "spec": "",
+   "priceRetail": 7100000,
+   "priceWholesale": 7100000,
+   "priceAgent": 7100000
+  },
+  {
+   "id": "MG-003",
+   "name": "Máy giặt Panasonic 10kg",
+   "cat": "DM-02",
+   "brand": "Panasonic",
+   "cost": 8900000,
+   "price": 11200000,
+   "stock": 4,
+   "spec": "",
+   "priceRetail": 11200000,
+   "priceWholesale": 11200000,
+   "priceAgent": 11200000
+  },
+  {
+   "id": "MG-004",
+   "name": "Máy giặt Toshiba 7.5kg",
+   "cat": "DM-02",
+   "brand": "Toshiba",
+   "cost": 4800000,
+   "price": 6300000,
+   "stock": 14,
+   "spec": "",
+   "priceRetail": 6300000,
+   "priceWholesale": 6300000,
+   "priceAgent": 6300000
+  },
+  {
+   "id": "DH-001",
+   "name": "Điều hòa Daikin 12000BTU",
+   "cat": "DM-03",
+   "brand": "Daikin",
+   "cost": 9800000,
+   "price": 12900000,
+   "stock": 10,
+   "spec": "",
+   "priceRetail": 12900000,
+   "priceWholesale": 12900000,
+   "priceAgent": 12900000
+  },
+  {
+   "id": "DH-002",
+   "name": "Điều hòa Panasonic 9000BTU",
+   "cat": "DM-03",
+   "brand": "Panasonic",
+   "cost": 7800000,
+   "price": 9900000,
+   "stock": 4,
+   "spec": "",
+   "priceRetail": 9900000,
+   "priceWholesale": 9900000,
+   "priceAgent": 9900000
+  },
+  {
+   "id": "DH-003",
+   "name": "Điều hòa Casper 12000BTU",
+   "cat": "DM-03",
+   "brand": "Casper",
+   "cost": 6200000,
+   "price": 8200000,
+   "stock": 16,
+   "spec": "",
+   "priceRetail": 8200000,
+   "priceWholesale": 8200000,
+   "priceAgent": 8200000
+  },
+  {
+   "id": "DH-004",
+   "name": "Điều hòa LG 18000BTU",
+   "cat": "DM-03",
+   "brand": "LG",
+   "cost": 13900000,
+   "price": 17500000,
+   "stock": 2,
+   "spec": "",
+   "priceRetail": 17500000,
+   "priceWholesale": 17500000,
+   "priceAgent": 17500000
+  },
+  {
+   "id": "TV-001",
+   "name": "Tivi Samsung 55 inch 4K",
+   "cat": "DM-04",
+   "brand": "Samsung",
+   "cost": 11900000,
+   "price": 14900000,
+   "stock": 7,
+   "spec": "",
+   "priceRetail": 14900000,
+   "priceWholesale": 14900000,
+   "priceAgent": 14900000
+  },
+  {
+   "id": "TV-002",
+   "name": "Tivi LG 43 inch Smart",
+   "cat": "DM-04",
+   "brand": "LG",
+   "cost": 6900000,
+   "price": 8900000,
+   "stock": 10,
+   "spec": "",
+   "priceRetail": 8900000,
+   "priceWholesale": 8900000,
+   "priceAgent": 8900000
+  },
+  {
+   "id": "GN-001",
+   "name": "Nồi cơm điện Sharp 1.8L",
+   "cat": "DM-05",
+   "brand": "Sharp",
+   "cost": 850000,
+   "price": 1250000,
+   "stock": 40,
+   "spec": "",
+   "priceRetail": 1250000,
+   "priceWholesale": 1250000,
+   "priceAgent": 1250000
+  },
+  {
+   "id": "GN-002",
+   "name": "Bình nóng lạnh Ariston 30L",
+   "cat": "DM-05",
+   "brand": "Ariston",
+   "cost": 3100000,
+   "price": 4100000,
+   "stock": 9,
+   "spec": "",
+   "priceRetail": 4100000,
+   "priceWholesale": 4100000,
+   "priceAgent": 4100000
+  },
+  {
+   "id": "GN-003",
+   "name": "Quạt điện Kangaroo",
+   "cat": "DM-05",
+   "brand": "Kangaroo",
+   "cost": 480000,
+   "price": 720000,
+   "stock": 0,
+   "spec": "",
+   "priceRetail": 720000,
+   "priceWholesale": 720000,
+   "priceAgent": 720000
+  },
+  {
+   "id": "GN-004",
+   "name": "Máy hút bụi Hitachi",
+   "cat": "DM-05",
+   "brand": "Hitachi",
+   "cost": 2300000,
+   "price": 3100000,
+   "stock": 16,
+   "spec": "",
+   "priceRetail": 3100000,
+   "priceWholesale": 3100000,
+   "priceAgent": 3100000
+  },
+  {
+   "id": "GN-005",
+   "name": "Bàn ủi hơi nước Panasonic",
+   "cat": "DM-05",
+   "brand": "Panasonic",
+   "cost": 750000,
+   "price": 1100000,
+   "stock": 28,
+   "spec": "",
+   "priceRetail": 1100000,
+   "priceWholesale": 1100000,
+   "priceAgent": 1100000
+  },
+  {
+   "id": "BP-001",
+   "name": "Bếp từ đôi Sunhouse",
+   "cat": "DM-06",
+   "brand": "Sunhouse",
+   "cost": 2900000,
+   "price": 3900000,
+   "stock": 13,
+   "spec": "",
+   "priceRetail": 3900000,
+   "priceWholesale": 3900000,
+   "priceAgent": 3900000
+  },
+  {
+   "id": "BP-002",
+   "name": "Lò vi sóng Sharp 23L",
+   "cat": "DM-06",
+   "brand": "Sharp",
+   "cost": 1800000,
+   "price": 2400000,
+   "stock": 25,
+   "spec": "",
+   "priceRetail": 2400000,
+   "priceWholesale": 2400000,
+   "priceAgent": 2400000
+  },
+  {
+   "id": "BP-003",
+   "name": "Máy lọc nước Kangaroo",
+   "cat": "DM-06",
+   "brand": "Kangaroo",
+   "cost": 4200000,
+   "price": 5600000,
+   "stock": 2,
+   "spec": "",
+   "priceRetail": 5600000,
+   "priceWholesale": 5600000,
+   "priceAgent": 5600000
+  },
+  {
+   "id": "BP-004",
+   "name": "Nồi chiên không dầu Philips",
+   "cat": "DM-06",
+   "brand": "Philips",
+   "cost": 1700000,
+   "price": 2300000,
+   "stock": 19,
+   "spec": "",
+   "priceRetail": 2300000,
+   "priceWholesale": 2300000,
+   "priceAgent": 2300000
+  },
+  {
+   "id": "DD-001",
+   "name": "Dây điện Cadivi 2.5mm",
+   "cat": "DM-07",
+   "brand": "Cadivi",
+   "cost": 9500,
+   "price": 14000,
+   "stock": 1200,
+   "spec": "Bán theo mét",
+   "priceRetail": 14000,
+   "priceWholesale": 14000,
+   "priceAgent": 14000
+  },
+  {
+   "id": "DD-002",
+   "name": "Dây điện Trần Phú 1.5mm",
+   "cat": "DM-07",
+   "brand": "Trần Phú",
+   "cost": 6200,
+   "price": 9500,
+   "stock": 850,
+   "spec": "Bán theo mét",
+   "priceRetail": 9500,
+   "priceWholesale": 9500,
+   "priceAgent": 9500
+  },
+  {
+   "id": "GA-001",
+   "name": "Gạo ST25",
+   "cat": "DM-08",
+   "brand": "ST25",
+   "cost": 22000,
+   "price": 29000,
+   "stock": 340,
+   "spec": "Bán theo kg",
+   "priceRetail": 29000,
+   "priceWholesale": 29000,
+   "priceAgent": 29000
+  },
+  {
+   "id": "GA-002",
+   "name": "Gạo Jasmine",
+   "cat": "DM-08",
+   "brand": "Vinaseed",
+   "cost": 16000,
+   "price": 22000,
+   "stock": 520,
+   "spec": "Bán theo kg",
+   "priceRetail": 22000,
+   "priceWholesale": 22000,
+   "priceAgent": 22000
+  },
+  {
+   "id": "SP-028",
+   "name": "ddddddddddddddddddddd",
+   "cat": "DM-01",
+   "brand": "Khác",
+   "cost": 2222222,
+   "price": 33333333333333,
+   "stock": 0,
+   "spec": "",
+   "priceRetail": 33333333333333,
+   "priceWholesale": 33333333333333,
+   "priceAgent": 33333333333333
+  },
+  {
+   "id": "SP-029",
+   "name": "duy",
+   "cat": "DM-01",
+   "brand": "samsung",
+   "cost": 5000000,
+   "price": 7000000,
+   "priceRetail": 7000000,
+   "priceWholesale": 6000000,
+   "priceAgent": 5500000,
+   "stock": 8,
+   "spec": ""
+  }
+ ],
+ "invoices": [
+  {
+   "id": "HD-1018",
+   "customer": "Khách lẻ",
+   "custType": "retail",
+   "date": "04/10/2026",
+   "items": [
+    [
+     "TL-001",
+     1,
+     13500000
+    ],
+    [
+     "TL-002",
+     1,
+     9400000
+    ]
+   ],
+   "status": "paid",
+   "exportCount": 0,
+   "discountAmt": 0,
+   "discountPct": 0,
+   "createdBy": "Chủ cửa hàng (Admin)"
+  },
+  {
+   "id": "HD-1017",
+   "customer": "Khách lẻ",
+   "date": "04/10/2026",
+   "items": [
+    [
+     "TL-002",
+     1
+    ],
+    [
+     "TL-003",
+     1
+    ],
+    [
+     "TL-004",
+     1
+    ]
+   ],
+   "status": "paid",
+   "exportCount": 0,
+   "discountAmt": 0,
+   "discountPct": 0,
+   "createdBy": "Chủ cửa hàng (Admin)",
+   "custType": "retail"
+  },
+  {
+   "id": "HD-1016",
+   "customer": "Nam",
+   "date": "04/10/2026",
+   "items": [
+    [
+     "TL-003",
+     1
+    ],
+    [
+     "TL-004",
+     1
+    ],
+    [
+     "MG-001",
+     1
+    ],
+    [
+     "DH-002",
+     1
+    ]
+   ],
+   "status": "paid",
+   "exportCount": 0,
+   "discountAmt": 0,
+   "discountPct": 0,
+   "createdBy": "Chủ cửa hàng (Admin)",
+   "custType": "retail"
+  },
+  {
+   "id": "HD-1015",
+   "customer": "Nam",
+   "date": "04/10/2026",
+   "items": [
+    [
+     "TL-002",
+     2
+    ],
+    [
+     "TL-003",
+     1
+    ],
+    [
+     "TL-004",
+     2
+    ],
+    [
+     "MG-001",
+     1
+    ],
+    [
+     "DH-001",
+     1
+    ],
+    [
+     "MG-004",
+     1
+    ],
+    [
+     "MG-003",
+     2
+    ],
+    [
+     "DH-003",
+     1
+    ],
+    [
+     "DH-004",
+     2
+    ]
+   ],
+   "status": "paid",
+   "exportCount": 0,
+   "discountAmt": 0,
+   "discountPct": 0,
+   "createdBy": "Chủ cửa hàng (Admin)",
+   "custType": "retail"
+  },
+  {
+   "id": "HD-1001",
+   "customer": "Nguyễn Văn An",
+   "date": "03/10/2026",
+   "items": [
+    [
+     "TL-001",
+     1
+    ],
+    [
+     "GN-001",
+     2
+    ]
+   ],
+   "status": "paid",
+   "exportCount": 2,
+   "discountAmt": 0,
+   "discountPct": 0,
+   "custType": "retail"
+  },
+  {
+   "id": "HD-1002",
+   "customer": "Trần Thị Bình",
+   "date": "03/10/2026",
+   "items": [
+    [
+     "MG-001",
+     1
+    ]
+   ],
+   "status": "paid",
+   "exportCount": 0,
+   "discountAmt": 0,
+   "discountPct": 0,
+   "custType": "retail"
+  },
+  {
+   "id": "HD-1003",
+   "customer": "Lê Hoàng Cường",
+   "date": "02/10/2026",
+   "items": [
+    [
+     "DH-001",
+     2
+    ],
+    [
+     "DH-002",
+     1
+    ]
+   ],
+   "status": "paid",
+   "exportCount": 1,
+   "discountAmt": 0,
+   "discountPct": 0,
+   "custType": "retail"
+  },
+  {
+   "id": "HD-1004",
+   "customer": "Phạm Thu Dung",
+   "date": "02/10/2026",
+   "items": [
+    [
+     "TL-003",
+     1
+    ]
+   ],
+   "status": "pending",
+   "exportCount": 0,
+   "discountAmt": 0,
+   "discountPct": 0,
+   "custType": "retail"
+  },
+  {
+   "id": "HD-1005",
+   "customer": "Khách lẻ",
+   "date": "01/10/2026",
+   "items": [
+    [
+     "GN-003",
+     2
+    ],
+    [
+     "BP-001",
+     1
+    ]
+   ],
+   "status": "paid",
+   "exportCount": 3,
+   "discountAmt": 0,
+   "discountPct": 0,
+   "custType": "retail"
+  },
+  {
+   "id": "HD-1006",
+   "customer": "Hoàng Minh",
+   "date": "01/10/2026",
+   "items": [
+    [
+     "MG-002",
+     1
+    ]
+   ],
+   "status": "cancel",
+   "exportCount": 0,
+   "discountAmt": 0,
+   "discountPct": 0,
+   "custType": "retail"
+  },
+  {
+   "id": "HD-1007",
+   "customer": "Đỗ Quang Hải",
+   "date": "01/10/2026",
+   "items": [
+    [
+     "BP-002",
+     3
+    ]
+   ],
+   "status": "paid",
+   "exportCount": 1,
+   "discountAmt": 0,
+   "discountPct": 0,
+   "custType": "retail"
+  },
+  {
+   "id": "HD-1008",
+   "customer": "Vũ Thị Lan",
+   "date": "01/10/2026",
+   "items": [
+    [
+     "TV-001",
+     1
+    ]
+   ],
+   "status": "paid",
+   "exportCount": 0,
+   "discountAmt": 0,
+   "discountPct": 0,
+   "custType": "retail"
+  },
+  {
+   "id": "HD-1009",
+   "customer": "Khách lẻ",
+   "date": "01/10/2026",
+   "items": [
+    [
+     "GN-004",
+     1
+    ],
+    [
+     "GN-005",
+     1
+    ]
+   ],
+   "status": "paid",
+   "exportCount": 2,
+   "discountAmt": 0,
+   "discountPct": 0,
+   "custType": "retail"
+  },
+  {
+   "id": "HD-1010",
+   "customer": "Bùi Văn Khoa",
+   "date": "01/10/2026",
+   "items": [
+    [
+     "DH-003",
+     1
+    ],
+    [
+     "BP-004",
+     2
+    ]
+   ],
+   "status": "paid",
+   "exportCount": 0,
+   "discountAmt": 0,
+   "discountPct": 0,
+   "custType": "retail"
+  },
+  {
+   "id": "HD-1011",
+   "customer": "Ngô Thị Mai",
+   "date": "01/10/2026",
+   "items": [
+    [
+     "TL-002",
+     1
+    ],
+    [
+     "MG-003",
+     1
+    ]
+   ],
+   "status": "paid",
+   "exportCount": 0,
+   "discountAmt": 0,
+   "discountPct": 0,
+   "custType": "retail"
+  },
+  {
+   "id": "HD-1012",
+   "customer": "Khách lẻ",
+   "date": "01/10/2026",
+   "items": [
+    [
+     "TV-002",
+     1
+    ]
+   ],
+   "status": "cancel",
+   "exportCount": 0,
+   "discountAmt": 0,
+   "discountPct": 0,
+   "custType": "retail"
+  },
+  {
+   "id": "HD-1013",
+   "customer": "Khách lẻ",
+   "date": "03/10/2026",
+   "items": [
+    [
+     "DD-001",
+     50
+    ]
+   ],
+   "status": "paid",
+   "exportCount": 0,
+   "discountAmt": 0,
+   "discountPct": 0,
+   "custType": "retail"
+  },
+  {
+   "id": "HD-1014",
+   "customer": "Trần Văn Tú",
+   "date": "03/10/2026",
+   "items": [
+    [
+     "GA-001",
+     20
+    ]
+   ],
+   "status": "paid",
+   "exportCount": 0,
+   "discountAmt": 0,
+   "discountPct": 0,
+   "custType": "retail"
+  }
+ ],
+ "customers": [
+  {
+   "id": "KH-01",
+   "name": "Nguyễn Văn An",
+   "phone": "0912 345 678",
+   "type": "retail"
+  },
+  {
+   "id": "KH-02",
+   "name": "Trần Thị Bình",
+   "phone": "0987 654 321",
+   "type": "retail"
+  },
+  {
+   "id": "KH-03",
+   "name": "Lê Hoàng Cường",
+   "phone": "0903 111 222",
+   "type": "retail"
+  },
+  {
+   "id": "KH-04",
+   "name": "Phạm Thu Dung",
+   "phone": "0938 999 000",
+   "type": "retail"
+  },
+  {
+   "id": "KH-05",
+   "name": "Đại lý Hải Đăng",
+   "phone": "0918 222 333",
+   "type": "agent"
+  },
+  {
+   "id": "KH-06",
+   "name": "Vũ Thị Lan",
+   "phone": "0977 444 555",
+   "type": "retail"
+  },
+  {
+   "id": "KH-07",
+   "name": "Đại lý Minh Phát",
+   "phone": "0966 777 888",
+   "type": "agent"
+  },
+  {
+   "id": "KH-08",
+   "name": "Ngô Thị Mai",
+   "phone": "0908 123 456",
+   "type": "retail"
+  }
+ ],
+ "users": [
+  {
+   "id": "USR-01",
+   "email": "vud768160@gmail.com",
+   "name": "Chủ cửa hàng (Admin)",
+   "role": "admin",
+   "phone": "0987654321",
+   "createdAt": "03/10/2026"
+  },
+  {
+   "id": "USR-03",
+   "email": "vuviettrongduy@gmail.com",
+   "name": "Vu Viet Trong Duy",
+   "role": "admin",
+   "phone": "0393755238",
+   "createdAt": "4/10/2026"
+  }
+ ],
+ "nextInvoiceId": 1019,
+ "nextCustomerId": 9,
+ "nextProductId": 30,
+ "nextCategoryId": 9,
+ "nextUserId": 4
+}

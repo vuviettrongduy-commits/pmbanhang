@@ -1,0 +1,1000 @@
+/* ==========================================================================
+   index.js — Backend Express cho app quản lý kho & bán hàng
+   Chạy: npm run dev  (mặc định http://localhost:4000)
+   Toàn bộ API nằm dưới tiền tố /api
+   ========================================================================== */
+const express = require('express');
+const cors = require('cors');
+const crypto = require('crypto');
+const fs = require('fs');
+const path = require('path');
+const { db, save, nextId, initStore, DATA_DIR } = require('./store');
+const { toIso } = require('./seed');
+
+const app = express();
+const PORT = process.env.PORT || 4000;
+// Cổng thực tế đang chạy (có thể bị đổi nếu 4000 đang bận) — dùng cho /api/lan-info
+let activePort = Number(PORT) || 4000;
+
+app.use(cors());
+app.use(express.json({ limit: '5mb' }));
+
+// Mọi API đều phải đăng nhập, trừ API đăng nhập
+app.use('/api', (req, res, next) => {
+  if (req.path === '/auth/login') return next();
+  return auth(req, res, next);
+});
+
+
+/* ================= TIỆN ÍCH ================= */
+const round = n => Math.round(Number(n) || 0);
+const roundQty = n => Math.round((Number(n) || 0) * 1000) / 1000;
+
+/** Lọc hóa đơn theo khoảng ngày ISO + bỏ hóa đơn đã huỷ */
+function filterInvoices(list, from, to, includeCancel = false) {
+  return list.filter(inv => {
+    if (!includeCancel && inv.status === 'cancel') return false;
+    if (from && inv.date < from) return false;
+    if (to && inv.date > to) return false;
+    return true;
+  });
+}
+
+/** Tính lại tiền hàng của 1 hóa đơn từ items */
+function calcInvoice(items, discountAmt = 0, discountPct = 0) {
+  const subtotal = items.reduce((s, it) => s + it.price * it.qty, 0);
+  const total = Math.max(0, round(subtotal - discountAmt - (subtotal * discountPct) / 100));
+  return { subtotal: round(subtotal), total };
+}
+
+/** Lợi nhuận gộp = (giá bán - giá vốn) * số lượng - chiết khấu */
+function profitOf(inv, productMap) {
+  const gross = inv.items.reduce((s, it) => {
+    const p = productMap.get(it.productId);
+    const cost = p ? p.cost : 0;
+    return s + (it.price - cost) * it.qty;
+  }, 0);
+  return round(gross - inv.discountAmt - (inv.subtotal * inv.discountPct) / 100);
+}
+
+/** Trạng thái thanh toán của hóa đơn dựa trên tổng tiền và số tiền đã trả */
+function computeInvoiceStatus(total, paid) {
+  if (paid >= total) return 'paid';
+  if (paid > 0) return 'partial';
+  return 'unpaid';
+}
+
+/** Tìm khách hàng gắn với hóa đơn (ưu tiên customerId, fallback theo tên) */
+function findInvoiceCustomer(d, inv) {
+  if (inv.customerId) {
+    const byId = d.customers.find(x => x.id === inv.customerId);
+    if (byId) return byId;
+  }
+  return d.customers.find(x => x.name === inv.customer) || null;
+}
+
+/** Giá bán đúng theo loại khách */
+function priceFor(product, custType) {
+  if (!product) return 0;
+  return custType === 'wholesale' ? product.priceWholesale : product.priceRetail;
+}
+
+/* ================= BOOTSTRAP ================= */
+app.get('/api/bootstrap', (req, res) => {
+  const d = db();
+  const { managerPassword, ...settings } = d.settings;   // không trả mật khẩu về client
+  res.json({
+    settings,
+    categories: d.categories,
+    products: d.products,
+    customers: d.customers,
+  });
+});
+
+/* ================= DASHBOARD ================= */
+app.get('/api/dashboard', (req, res) => {
+  const d = db();
+  const { from = '', to = '' } = req.query;
+  const productMap = new Map(d.products.map(p => [p.id, p]));
+  const catMap = new Map(d.categories.map(c => [c.id, c]));
+  const invoices = filterInvoices(d.invoices, from, to);
+
+  /* --- KPI --- */
+  let revenue = 0, profit = 0, collected = 0;
+  const byCategory = new Map();   // doanh thu theo danh mục
+  const byDay = new Map();        // doanh thu theo ngày
+  const soldQty = new Map();      // số lượng bán theo sản phẩm
+  const byCustType = {
+    retail: { revenue: 0, orders: 0 },
+    wholesale: { revenue: 0, orders: 0 },
+  };
+  const byCustomer = new Map();   // doanh thu theo khách hàng
+
+  for (const inv of invoices) {
+    revenue += inv.total;
+    profit += profitOf(inv, productMap);
+    collected += Number(inv.customerPaid || 0);
+    byCustType[inv.custType === 'wholesale' ? 'wholesale' : 'retail'].revenue += inv.total;
+    byCustType[inv.custType === 'wholesale' ? 'wholesale' : 'retail'].orders += 1;
+
+    byCustomer.set(inv.customer, (byCustomer.get(inv.customer) || 0) + inv.total);
+
+    byDay.set(inv.date, (byDay.get(inv.date) || 0) + inv.total);
+
+    for (const it of inv.items) {
+      const p = productMap.get(it.productId);
+      // Doanh thu danh mục lấy ĐƠN GIÁ ĐÃ BÁN trong hóa đơn (không lấy giá hiện tại)
+      const catName = p ? (catMap.get(p.cat)?.name || 'Khác') : 'Khác';
+      byCategory.set(catName, (byCategory.get(catName) || 0) + it.price * it.qty);
+      soldQty.set(it.productId, (soldQty.get(it.productId) || 0) + it.qty);
+    }
+  }
+
+  const threshold = Number(d.settings.lowStockThreshold || 5);
+  const lowStockList = d.products
+    .filter(p => p.stock <= threshold)
+    .sort((a, b) => a.stock - b.stock);
+
+  const debtors = d.customers.filter(c => c.debt > 0);
+
+  res.json({
+    range: { from, to },
+    kpi: {
+      revenue: round(revenue),
+      profit: round(profit),
+      orders: invoices.length,
+      collected: round(collected),
+      stockValue: round(d.products.reduce((s, p) => s + p.cost * p.stock, 0)),
+      lowStock: lowStockList.length,
+      debt: round(debtors.reduce((s, c) => s + c.debt, 0)),
+      debtWholesale: round(debtors.filter(c => c.type === 'wholesale').reduce((s, c) => s + c.debt, 0)),
+      debtRetail: round(debtors.filter(c => c.type !== 'wholesale').reduce((s, c) => s + c.debt, 0)),
+      debtorCount: debtors.length,
+    },
+    byCategory: [...byCategory.entries()]
+      .map(([name, value]) => ({ name, value }))
+      .sort((a, b) => b.value - a.value),
+    byDay: [...byDay.entries()]
+      .map(([date, value]) => ({ date, value }))
+      .sort((a, b) => a.date.localeCompare(b.date)),
+    topProducts: [...soldQty.entries()]
+      .map(([id, qty]) => {
+        const p = productMap.get(id);
+        const revenueP = invoices.reduce((s, inv) =>
+          s + inv.items.filter(it => it.productId === id).reduce((x, it) => x + it.price * it.qty, 0), 0);
+        return { id, name: p ? p.name : id, qty, revenue: round(revenueP) };
+      })
+      .sort((a, b) => b.qty - a.qty)
+      .slice(0, 5),
+    lowStockList: lowStockList.slice(0, 6),
+    byCustType,
+    topCustomers: [...byCustomer.entries()]
+      .map(([name, revenue]) => ({ name, revenue: round(revenue) }))
+      .sort((a, b) => b.revenue - a.revenue)
+      .slice(0, 5),
+  });
+});
+
+/* ================= DANH MỤC ================= */
+app.get('/api/categories', (req, res) => res.json(db().categories));
+
+app.post('/api/categories', (req, res) => {
+  const d = db();
+  const { name, type = 'quantity', unit = 'cái', desc = '' } = req.body || {};
+  if (!name || String(name).trim().length < 2) {
+    return res.status(400).json({ error: 'Tên danh mục phải có ít nhất 2 ký tự' });
+  }
+  if (d.categories.some(c => c.name.toLowerCase() === String(name).trim().toLowerCase())) {
+    return res.status(400).json({ error: 'Tên danh mục đã tồn tại' });
+  }
+  const cat = { id: nextId('DM', d.categories), name: String(name).trim(), type, unit, desc };
+  d.categories.push(cat);
+  save();
+  res.status(201).json(cat);
+});
+
+app.put('/api/categories/:id', (req, res) => {
+  const d = db();
+  const cat = d.categories.find(c => c.id === req.params.id);
+  if (!cat) return res.status(404).json({ error: 'Không tìm thấy danh mục' });
+  const { name, type, unit, desc } = req.body || {};
+  if (name !== undefined) cat.name = String(name).trim();
+  if (type !== undefined) cat.type = type;
+  if (unit !== undefined) cat.unit = unit;
+  if (desc !== undefined) cat.desc = desc;
+  save();
+  res.json(cat);
+});
+
+app.delete('/api/categories/:id', adminOnly, (req, res) => {
+  const d = db();
+  const used = d.products.filter(p => p.cat === req.params.id).length;
+  if (used) return res.status(400).json({ error: `Không thể xoá: còn ${used} sản phẩm trong danh mục này` });
+  d.categories = d.categories.filter(c => c.id !== req.params.id);
+  save();
+  res.json({ ok: true });
+});
+
+/* ================= SẢN PHẨM ================= */
+app.get('/api/products', (req, res) => res.json(db().products));
+
+app.post('/api/products', (req, res) => {
+  const d = db();
+  const b = req.body || {};
+  if (!b.name || !b.cat) return res.status(400).json({ error: 'Thiếu tên sản phẩm hoặc danh mục' });
+  const priceRetail = round(b.priceRetail);
+  const p = {
+    id: b.id && String(b.id).trim() ? String(b.id).trim() : nextId('SP', d.products),
+    name: String(b.name).trim(),
+    cat: b.cat,
+    brand: b.brand || '',
+    cost: round(b.cost),
+    priceRetail,
+    priceWholesale: round(b.priceWholesale) || Math.round((priceRetail * 0.93) / 1000) * 1000,
+    stock: roundQty(b.stock),
+    unit: String(b.unit || '').trim(),
+    spec: b.spec || '',
+  };
+  if (d.products.some(x => x.id === p.id)) return res.status(400).json({ error: 'Mã sản phẩm đã tồn tại' });
+  d.products.push(p);
+  save();
+  res.status(201).json(p);
+});
+
+app.put('/api/products/:id', (req, res) => {
+  const d = db();
+  const p = d.products.find(x => x.id === req.params.id);
+  if (!p) return res.status(404).json({ error: 'Không tìm thấy sản phẩm' });
+  const b = req.body || {};
+  ['name', 'cat', 'brand', 'spec'].forEach(k => { if (b[k] !== undefined) p[k] = b[k]; });
+  if (b.unit !== undefined) p.unit = String(b.unit || '').trim();
+  ['cost', 'priceRetail', 'priceWholesale'].forEach(k => { if (b[k] !== undefined) p[k] = round(b[k]); });
+  if (b.stock !== undefined) p.stock = roundQty(b.stock);
+  save();
+  res.json(p);
+});
+
+app.delete('/api/products/:id', adminOnly, (req, res) => {
+  const d = db();
+  d.products = d.products.filter(p => p.id !== req.params.id);
+  save();
+  res.json({ ok: true });
+});
+
+/* ================= SỔ KHO (nhập / điều chỉnh) ================= */
+app.get('/api/stock-moves', (req, res) => {
+  const d = db();
+  const { productId = '' } = req.query;
+  const list = productId ? d.stockMoves.filter(m => m.productId === productId) : d.stockMoves;
+  res.json([...list].sort((a, b) => (b.date + b.id).localeCompare(a.date + a.id)).slice(0, 200));
+});
+
+/** Nhập thêm hàng vào kho */
+app.post('/api/products/:id/import', (req, res) => {
+  const d = db();
+  const p = d.products.find(x => x.id === req.params.id);
+  if (!p) return res.status(404).json({ error: 'Không tìm thấy sản phẩm' });
+  const qty = roundQty((req.body || {}).qty);
+  if (qty <= 0) return res.status(400).json({ error: 'Số lượng nhập phải lớn hơn 0' });
+
+  p.stock = roundQty((p.stock || 0) + qty);
+  d.stockMoves.push({
+    id: `NK-${Date.now()}`,
+    date: new Date().toISOString().slice(0, 10),
+    productId: p.id,
+    productName: p.name,
+    type: 'import',
+    qty,
+    note: (req.body || {}).note || 'Nhập kho',
+  });
+  save();
+  res.json(p);
+});
+
+/* ================= KHÁCH HÀNG ================= */
+app.get('/api/customers', (req, res) => {
+  const d = db();
+  const { type = '' } = req.query;
+  const list = type ? d.customers.filter(c => c.type === type) : d.customers;
+  // kèm thống kê mua hàng để hiển thị ở trang khách hàng
+  const byId = new Map();
+  const byName = new Map();
+  for (const inv of d.invoices) {
+    if (inv.status === 'cancel') continue;
+    const invDebt = Math.max(0, inv.total - Number(inv.customerPaid || 0));
+    const targetMap = inv.customerId ? byId : byName;
+    const key = inv.customerId || inv.customer;
+    const s = targetMap.get(key) || { orders: 0, revenue: 0, debtInvoices: 0 };
+    s.orders += 1;
+    s.revenue += inv.total;
+    if (invDebt > 0) s.debtInvoices += 1;
+    targetMap.set(key, s);
+  }
+  res.json(list.map(c => {
+    const s1 = byId.get(c.id) || { orders: 0, revenue: 0, debtInvoices: 0 };
+    const s2 = byName.get(c.name) || { orders: 0, revenue: 0, debtInvoices: 0 };
+    return {
+      ...c,
+      orders: s1.orders + s2.orders,
+      revenue: s1.revenue + s2.revenue,
+      debtInvoices: s1.debtInvoices + s2.debtInvoices,
+    };
+  }));
+});
+
+app.post('/api/customers', (req, res) => {
+  const d = db();
+  const b = req.body || {};
+  if (!b.name || String(b.name).trim().length < 2) {
+    return res.status(400).json({ error: 'Tên khách hàng phải có ít nhất 2 ký tự' });
+  }
+  const c = {
+    id: nextId('KH', d.customers),
+    name: String(b.name).trim(),
+    phone: b.phone || '',
+    address: b.address || '',
+    type: b.type === 'wholesale' ? 'wholesale' : 'retail',
+    debt: round(b.debt),
+    note: b.note || '',
+  };
+  d.customers.push(c);
+  save();
+  res.status(201).json(c);
+});
+
+app.put('/api/customers/:id', (req, res) => {
+  const d = db();
+  const c = d.customers.find(x => x.id === req.params.id);
+  if (!c) return res.status(404).json({ error: 'Không tìm thấy khách hàng' });
+  const b = req.body || {};
+  ['name', 'phone', 'address', 'note'].forEach(k => { if (b[k] !== undefined) c[k] = b[k]; });
+  if (b.type !== undefined) c.type = b.type === 'wholesale' ? 'wholesale' : 'retail';
+  if (b.debt !== undefined) c.debt = round(b.debt);
+  save();
+  res.json(c);
+});
+
+app.delete('/api/customers/:id', adminOnly, (req, res) => {
+  const d = db();
+  d.customers = d.customers.filter(c => c.id !== req.params.id);
+  save();
+  res.json({ ok: true });
+});
+
+/** Chi tiết công nợ khách hàng: danh sách hóa đơn + lịch sử thu nợ */
+app.get('/api/customers/:id/debt-detail', (req, res) => {
+  const d = db();
+  const c = d.customers.find(x => x.id === req.params.id);
+  if (!c) return res.status(404).json({ error: 'Không tìm thấy khách hàng' });
+  const invoices = d.invoices
+    .filter(inv => inv.status !== 'cancel' && (inv.customerId === c.id || (!inv.customerId && inv.customer === c.name)))
+    .sort((a, b) => (b.date + b.id).localeCompare(a.date + a.id));
+  const payments = d.payments
+    .filter(p => p.customerId === c.id)
+    .sort((a, b) => (b.date + b.id).localeCompare(a.date + a.id));
+  res.json({ customer: c, invoices, payments });
+});
+
+/** Thu nợ khách hàng: giảm công nợ + tự động phân bổ vào các hóa đơn nợ cũ nhất trước (FIFO) */
+app.post('/api/customers/:id/pay', (req, res) => {
+  const d = db();
+  const c = d.customers.find(x => x.id === req.params.id);
+  if (!c) return res.status(404).json({ error: 'Không tìm thấy khách hàng' });
+  const amount = round((req.body || {}).amount);
+  if (amount <= 0) return res.status(400).json({ error: 'Số tiền thu phải lớn hơn 0' });
+  if (amount > c.debt) return res.status(400).json({ error: `Khách chỉ còn nợ ${c.debt}` });
+
+  // Tự động trừ dần vào các hóa đơn còn nợ (từ cũ nhất đến mới nhất)
+  let remaining = amount;
+  const allocations = [];
+  const openInvoices = d.invoices
+    .filter(inv =>
+      inv.status !== 'cancel' &&
+      (inv.customerId === c.id || (!inv.customerId && inv.customer === c.name)) &&
+      inv.total - Number(inv.customerPaid || 0) > 0
+    )
+    .sort((a, b) => (a.date + a.id).localeCompare(b.date + b.id));
+
+  for (const inv of openInvoices) {
+    if (remaining <= 0) break;
+    const invDebt = round(inv.total - Number(inv.customerPaid || 0));
+    const take = Math.min(remaining, invDebt);
+    if (take > 0) {
+      inv.customerPaid = round(Number(inv.customerPaid || 0) + take);
+      inv.status = computeInvoiceStatus(inv.total, inv.customerPaid);
+      allocations.push({ invoiceId: inv.id, amount: take });
+      remaining = round(remaining - take);
+    }
+  }
+
+  c.debt = Math.max(0, round(c.debt - amount));
+  d.payments.push({
+    id: `PT-${Date.now()}`,
+    date: new Date().toISOString().slice(0, 10),
+    customerId: c.id,
+    customerName: c.name,
+    amount,
+    allocations,
+    note: (req.body || {}).note || 'Thu nợ',
+  });
+  save();
+  res.json({ ...c, allocations });
+});
+
+/** Lịch sử thu nợ */
+app.get('/api/payments', (req, res) => {
+  const d = db();
+  res.json([...d.payments].sort((a, b) => (b.date + b.id).localeCompare(a.date + a.id)).slice(0, 100));
+});
+
+/* ================= HÓA ĐƠN ================= */
+app.get('/api/invoices', (req, res) => {
+  const d = db();
+  const { from = '', to = '', q = '', status = '' } = req.query;
+  let list = filterInvoices(d.invoices, from, to, true);
+  if (status === 'debt') {
+    list = list.filter(i => i.status !== 'cancel' && i.total - Number(i.customerPaid || 0) > 0);
+  } else if (status) {
+    list = list.filter(i => i.status === status);
+  }
+  if (q) {
+    const k = String(q).toLowerCase();
+    list = list.filter(i =>
+      i.id.toLowerCase().includes(k) ||
+      String(i.customer).toLowerCase().includes(k) ||
+      String(i.note || '').toLowerCase().includes(k) ||
+      i.items.some(it => String(it.name).toLowerCase().includes(k)));
+  }
+  res.json([...list].sort((a, b) => (b.date + b.id).localeCompare(a.date + a.id)));
+});
+
+app.post('/api/invoices', (req, res) => {
+  const d = db();
+  const b = req.body || {};
+  if (!Array.isArray(b.items) || !b.items.length) {
+    return res.status(400).json({ error: 'Hóa đơn phải có ít nhất 1 sản phẩm' });
+  }
+  const productMap = new Map(d.products.map(p => [p.id, p]));
+  const catMap = new Map(d.categories.map(c => [c.id, c]));
+  const custType = b.custType === 'wholesale' ? 'wholesale' : 'retail';
+
+  // Chuẩn hoá item: luôn chốt đơn giá & đơn vị tính tại thời điểm bán
+  const items = [];
+  for (const it of b.items) {
+    const p = productMap.get(it.productId);
+    if (!p) return res.status(400).json({ error: `Sản phẩm ${it.productId} không tồn tại` });
+    const qty = roundQty(it.qty);
+    if (qty <= 0) return res.status(400).json({ error: `Số lượng của ${p.name} phải lớn hơn 0` });
+    const price = Number(it.price) || priceFor(p, custType);
+    const unit = String(it.unit || p.unit || catMap.get(p.cat)?.unit || '').trim();
+    items.push({ productId: p.id, name: p.name, qty, unit, price: round(price) });
+  }
+
+  // Kiểm tra tồn kho
+  for (const it of items) {
+    const p = productMap.get(it.productId);
+    if (it.qty > p.stock) {
+      return res.status(400).json({ error: `${p.name} chỉ còn ${p.stock} trong kho` });
+    }
+  }
+
+  const { subtotal, total } = calcInvoice(items, round(b.discountAmt), Number(b.discountPct) || 0);
+  const rawPaid = b.customerPaid !== undefined ? round(b.customerPaid) : (b.status === 'unpaid' ? 0 : total);
+  const paid = Math.min(total, Math.max(0, rawPaid));
+  const debt = round(total - paid);
+
+  // Tìm khách hàng gắn với hóa đơn (ưu tiên customerId)
+  let cust = null;
+  if (b.customerId) {
+    cust = d.customers.find(x => x.id === b.customerId) || null;
+  } else if (b.customer && b.customer !== 'Khách lẻ') {
+    cust = d.customers.find(x => x.name === b.customer) || null;
+  }
+
+  if (debt > 0 && !cust) {
+    return res.status(400).json({ error: 'Hóa đơn ghi nợ cần chọn khách hàng cụ thể (hoặc bấm "+ Khách mới")' });
+  }
+
+  const inv = {
+    id: nextId('HD', d.invoices, 1000),
+    customerId: cust ? cust.id : '',
+    customer: cust ? cust.name : (b.customer || 'Khách lẻ'),
+    custType,
+    date: b.date ? toIso(b.date) : new Date().toISOString().slice(0, 10),
+    items,
+    subtotal,
+    discountAmt: round(b.discountAmt),
+    discountPct: Number(b.discountPct) || 0,
+    total,
+    customerPaid: paid,
+    status: computeInvoiceStatus(total, paid),
+    note: String(b.note || '').trim(),
+    createdBy: b.createdBy || 'Quản trị viên',
+  };
+
+  // Trừ tồn kho + ghi sổ kho
+  for (const it of items) {
+    const p = productMap.get(it.productId);
+    p.stock = roundQty(p.stock - it.qty);
+    d.stockMoves.push({
+      id: `XK-${Date.now()}-${it.productId}`,
+      date: inv.date,
+      productId: it.productId,
+      productName: it.name,
+      type: 'sale',
+      qty: -it.qty,
+      note: `Bán hàng ${inv.id}`,
+    });
+  }
+
+  // Ghi công nợ nếu khách trả thiếu
+  if (debt > 0 && cust) {
+    cust.debt = round((cust.debt || 0) + debt);
+  }
+
+  d.invoices.push(inv);
+  save();
+  res.status(201).json(inv);
+});
+
+/** Thu nợ trực tiếp theo từng hóa đơn */
+app.post('/api/invoices/:id/pay', (req, res) => {
+  const d = db();
+  const inv = d.invoices.find(i => i.id === req.params.id);
+  if (!inv) return res.status(404).json({ error: 'Không tìm thấy hóa đơn' });
+  if (inv.status === 'cancel') return res.status(400).json({ error: 'Hóa đơn đã huỷ' });
+
+  const remaining = round(inv.total - Number(inv.customerPaid || 0));
+  if (remaining <= 0) return res.status(400).json({ error: 'Hóa đơn này đã thanh toán đủ' });
+
+  const amount = round((req.body || {}).amount);
+  if (amount <= 0) return res.status(400).json({ error: 'Số tiền thu phải lớn hơn 0' });
+  if (amount > remaining) return res.status(400).json({ error: `Hóa đơn chỉ còn nợ ${remaining}` });
+
+  inv.customerPaid = round(Number(inv.customerPaid || 0) + amount);
+  inv.status = computeInvoiceStatus(inv.total, inv.customerPaid);
+
+  const cust = findInvoiceCustomer(d, inv);
+  if (cust) {
+    cust.debt = Math.max(0, round((cust.debt || 0) - amount));
+  }
+
+  d.payments.push({
+    id: `PT-${Date.now()}`,
+    date: new Date().toISOString().slice(0, 10),
+    customerId: cust ? cust.id : (inv.customerId || ''),
+    customerName: inv.customer,
+    invoiceId: inv.id,
+    allocations: [{ invoiceId: inv.id, amount }],
+    amount,
+    note: String((req.body || {}).note || '').trim() || `Thu nợ hóa đơn ${inv.id}`,
+  });
+
+  save();
+  res.json({ invoice: inv, customer: cust });
+});
+
+/** Huỷ hóa đơn: hoàn kho + giảm công nợ */
+app.patch('/api/invoices/:id/cancel', (req, res) => {
+  const d = db();
+  const inv = d.invoices.find(i => i.id === req.params.id);
+  if (!inv) return res.status(404).json({ error: 'Không tìm thấy hóa đơn' });
+  if (inv.status === 'cancel') return res.status(400).json({ error: 'Hóa đơn đã huỷ' });
+
+  const productMap = new Map(d.products.map(p => [p.id, p]));
+  for (const it of inv.items) {
+    const p = productMap.get(it.productId);
+    if (p) {
+      p.stock = roundQty(p.stock + it.qty);
+      d.stockMoves.push({
+        id: `TH-${Date.now()}-${it.productId}`,
+        date: new Date().toISOString().slice(0, 10),
+        productId: it.productId,
+        productName: it.name,
+        type: 'return',
+        qty: it.qty,
+        note: `Huỷ hóa đơn ${inv.id}`,
+      });
+    }
+  }
+  const debt = inv.total - Number(inv.customerPaid || 0);
+  if (debt > 0) {
+    const c = findInvoiceCustomer(d, inv);
+    if (c) c.debt = Math.max(0, round(c.debt - debt));
+  }
+  inv.status = 'cancel';
+  save();
+  res.json(inv);
+});
+
+/* ================= BÁO CÁO ================= */
+app.get('/api/reports/revenue', (req, res) => {
+  const d = db();
+  const { from = '', to = '', groupBy = 'category' } = req.query;
+  const productMap = new Map(d.products.map(p => [p.id, p]));
+  const catMap = new Map(d.categories.map(c => [c.id, c]));
+  const invoices = filterInvoices(d.invoices, from, to);
+
+  const buckets = new Map();
+  for (const inv of invoices) {
+    if (groupBy === 'customer-type') {
+      const k = inv.custType === 'wholesale' ? 'Bán buôn' : 'Bán lẻ';
+      const b = buckets.get(k) || { name: k, revenue: 0, profit: 0, orders: 0 };
+      b.revenue += inv.total; b.profit += profitOf(inv, productMap); b.orders += 1;
+      buckets.set(k, b);
+      continue;
+    }
+    for (const it of inv.items) {
+      const p = productMap.get(it.productId);
+      const k = groupBy === 'product'
+        ? (p ? p.name : it.name)
+        : (p ? (catMap.get(p.cat)?.name || 'Khác') : 'Khác');
+      const b = buckets.get(k) || { name: k, revenue: 0, profit: 0, qty: 0, orders: 0 };
+      b.revenue += it.price * it.qty;
+      b.profit += (it.price - (p ? p.cost : 0)) * it.qty;
+      b.qty += it.qty;
+      buckets.set(k, b);
+    }
+  }
+
+  res.json({
+    groupBy,
+    rows: [...buckets.values()].sort((a, b) => b.revenue - a.revenue),
+  });
+});
+
+/* ================= PHÂN QUYỀN =================
+   2 vai trò:
+   - admin   : toàn quyền (cài đặt, người dùng, xoá dữ liệu, sao lưu)
+   - manager : bán hàng, kho, khách hàng, báo cáo (không xoá, không vào cài đặt)
+   Phiên đăng nhập lưu ở db.sessions, client gửi kèm header Authorization: Bearer <token>
+   =============================================== */
+
+/** Lấy user hiện tại từ token */
+function currentUser(req) {
+  const token = String(req.headers.authorization || '').replace(/^Bearer\s+/i, '');
+  if (!token) return null;
+  const d = db();
+  const s = d.sessions.find(x => x.token === token);
+  if (!s) return null;
+  const u = d.users.find(x => x.id === s.userId);
+  if (!u || u.active === false) return null;
+  return u;
+}
+
+/** Bắt buộc đăng nhập */
+function auth(req, res, next) {
+  const u = currentUser(req);
+  if (!u) return res.status(401).json({ error: 'Chưa đăng nhập hoặc phiên đã hết hạn' });
+  req.user = u;
+  next();
+}
+
+/** Chỉ quản trị viên */
+function adminOnly(req, res, next) {
+  if (!req.user || req.user.role !== 'admin') {
+    return res.status(403).json({ error: 'Chỉ quản trị viên mới có quyền thực hiện thao tác này' });
+  }
+  next();
+}
+
+/** Bỏ mật khẩu trước khi trả user về client */
+const safeUser = u => ({
+  id: u.id, username: u.username, name: u.name,
+  role: u.role, active: u.active !== false, createdAt: u.createdAt,
+});
+
+/* ================= ĐĂNG NHẬP / ĐĂNG XUẤT ================= */
+/* ================= CHỐNG DÒ MẬT KHẨU =================
+   App có thể mở ra internet (link công khai) nên phải chặn thử sai liên tục:
+   quá 6 lần sai trong 5 phút cho cùng 1 IP thì tạm khoá 5 phút. */
+const loginFails = new Map();   // ip -> { count, first }
+const FAIL_MAX = 6;
+const FAIL_WINDOW = 5 * 60 * 1000;
+
+function loginBlocked(ip) {
+  const r = loginFails.get(ip);
+  if (!r) return 0;
+  if (Date.now() - r.first > FAIL_WINDOW) { loginFails.delete(ip); return 0; }
+  return r.count >= FAIL_MAX ? Math.ceil((FAIL_WINDOW - (Date.now() - r.first)) / 1000) : 0;
+}
+
+function noteLoginFail(ip) {
+  const r = loginFails.get(ip);
+  if (!r || Date.now() - r.first > FAIL_WINDOW) loginFails.set(ip, { count: 1, first: Date.now() });
+  else r.count += 1;
+}
+
+app.post('/api/auth/login', (req, res) => {
+  const ip = (req.headers['cf-connecting-ip'] || req.ip || '').toString();
+  const wait = loginBlocked(ip);
+  if (wait) {
+    return res.status(429).json({ error: `Sai quá nhiều lần. Thử lại sau ${Math.ceil(wait / 60)} phút.` });
+  }
+
+  const { username = '', password = '' } = req.body || {};
+  const d = db();
+  const u = d.users.find(x => String(x.username).toLowerCase() === String(username).trim().toLowerCase());
+
+  if (!u || String(u.password) !== String(password)) {
+    noteLoginFail(ip);
+    return res.status(401).json({ error: 'Tên đăng nhập hoặc mật khẩu không đúng' });
+  }
+  if (u.active === false) {
+    return res.status(403).json({ error: 'Tài khoản đã bị khoá' });
+  }
+  loginFails.delete(ip);   // đăng nhập đúng thì xoá bộ đếm
+
+  const token = crypto.randomUUID();
+  // Dọn phiên cũ hơn 30 ngày cho gọn
+  const cutoff = Date.now() - 30 * 24 * 3600 * 1000;
+  d.sessions = d.sessions.filter(s => new Date(s.createdAt).getTime() > cutoff);
+  d.sessions.push({ token, userId: u.id, createdAt: new Date().toISOString() });
+  save();
+
+  res.json({ token, user: safeUser(u) });
+});
+
+app.post('/api/auth/logout', (req, res) => {
+  const d = db();
+  const token = String(req.headers.authorization || '').replace(/^Bearer\s+/i, '');
+  d.sessions = d.sessions.filter(s => s.token !== token);
+  save();
+  res.json({ ok: true });
+});
+
+app.get('/api/auth/me', (req, res) => res.json(safeUser(req.user)));
+
+/* ================= NGƯỜI DÙNG (chỉ admin) ================= */
+app.get('/api/users', adminOnly, (req, res) => {
+  res.json(db().users.map(safeUser));
+});
+
+app.post('/api/users', adminOnly, (req, res) => {
+  const d = db();
+  const b = req.body || {};
+  const username = String(b.username || '').trim().toLowerCase();
+  if (!/^[a-z0-9_.-]{3,}$/.test(username)) {
+    return res.status(400).json({ error: 'Tên đăng nhập tối thiểu 3 ký tự, chỉ chữ thường/số/._-' });
+  }
+  if (d.users.some(u => u.username.toLowerCase() === username)) {
+    return res.status(400).json({ error: 'Tên đăng nhập đã tồn tại' });
+  }
+  if (String(b.password || '').length < 4) {
+    return res.status(400).json({ error: 'Mật khẩu phải có ít nhất 4 ký tự' });
+  }
+  const u = {
+    id: nextId('USR', d.users),
+    username,
+    name: String(b.name || username).trim(),
+    role: b.role === 'admin' ? 'admin' : 'manager',
+    password: String(b.password),
+    active: true,
+    createdAt: new Date().toISOString().slice(0, 10),
+  };
+  d.users.push(u);
+  save();
+  res.status(201).json(safeUser(u));
+});
+
+app.put('/api/users/:id', adminOnly, (req, res) => {
+  const d = db();
+  const u = d.users.find(x => x.id === req.params.id);
+  if (!u) return res.status(404).json({ error: 'Không tìm thấy người dùng' });
+  const b = req.body || {};
+
+  if (b.name !== undefined) u.name = String(b.name).trim();
+  if (b.role !== undefined) {
+    // Không cho hạ quyền admin cuối cùng
+    const admins = d.users.filter(x => x.role === 'admin' && x.active !== false);
+    if (u.role === 'admin' && b.role !== 'admin' && admins.length <= 1) {
+      return res.status(400).json({ error: 'Phải còn ít nhất 1 quản trị viên' });
+    }
+    u.role = b.role === 'admin' ? 'admin' : 'manager';
+  }
+  if (b.active !== undefined) {
+    if (u.id === req.user.id && b.active === false) {
+      return res.status(400).json({ error: 'Không thể tự khoá tài khoản của mình' });
+    }
+    u.active = !!b.active;
+  }
+  if (b.password) {
+    if (String(b.password).length < 4) {
+      return res.status(400).json({ error: 'Mật khẩu phải có ít nhất 4 ký tự' });
+    }
+    u.password = String(b.password);
+  }
+  save();
+  res.json(safeUser(u));
+});
+
+app.delete('/api/users/:id', adminOnly, (req, res) => {
+  const d = db();
+  const u = d.users.find(x => x.id === req.params.id);
+  if (!u) return res.status(404).json({ error: 'Không tìm thấy người dùng' });
+  if (u.id === req.user.id) return res.status(400).json({ error: 'Không thể xoá chính mình' });
+  if (u.role === 'admin' && d.users.filter(x => x.role === 'admin').length <= 1) {
+    return res.status(400).json({ error: 'Phải còn ít nhất 1 quản trị viên' });
+  }
+  d.users = d.users.filter(x => x.id !== u.id);
+  d.sessions = d.sessions.filter(s => s.userId !== u.id);
+  save();
+  res.json({ ok: true });
+});
+
+/** Đổi mật khẩu của chính mình */
+app.put('/api/users/me/password', (req, res) => {
+  const d = db();
+  const u = d.users.find(x => x.id === req.user.id);
+  const { current = '', next = '' } = req.body || {};
+  if (String(u.password) !== String(current)) {
+    return res.status(400).json({ error: 'Mật khẩu hiện tại không đúng' });
+  }
+  if (String(next).length < 4) {
+    return res.status(400).json({ error: 'Mật khẩu mới phải có ít nhất 4 ký tự' });
+  }
+  u.password = String(next);
+  save();
+  res.json({ ok: true });
+});
+
+/* ================= CÀI ĐẶT ================= */
+const SETTING_FIELDS = [
+  'storeName', 'address', 'phone', 'footerNote', 'lowStockThreshold', 'currency',
+  'bankId', 'bankName', 'accountNo', 'accountName', 'qrEnabled',
+];
+
+/** Trả cấu hình cho client (không bao giờ trả mật khẩu) */
+function publicSettings() {
+  const { managerPassword, ...rest } = db().settings;
+  return rest;
+}
+
+app.get('/api/settings', (req, res) => res.json(publicSettings()));
+
+/* ================= LINK CHO ĐIỆN THOẠI =================
+   - lan:    địa chỉ trong WiFi nhà (chỉ dùng khi cùng mạng)
+   - public: link ngoài internet, do file Mo-App-Cong-Khai.bat ghi vào
+             data/public-url.txt sau khi mở đường hầm cloudflared */
+app.get('/api/lan-info', (req, res) => {
+  const lan = lanUrls(activePort);
+
+  let publicUrl = '';
+  try {
+    const f = path.join(DATA_DIR, 'public-url.txt');
+    if (fs.existsSync(f)) publicUrl = fs.readFileSync(f, 'utf-8').trim();
+  } catch { /* không có file thì thôi */ }
+
+  res.json({
+    port: activePort,
+    local: `http://localhost:${activePort}`,
+    lan,                          // ví dụ ["http://192.168.1.13:4000"]
+    best: lan[0] || `http://localhost:${activePort}`,
+    public: publicUrl || null,    // ví dụ "https://abc-xyz.trycloudflare.com"
+  });
+});
+
+app.put('/api/settings', adminOnly, (req, res) => {
+  const d = db();
+  const body = req.body || {};
+  SETTING_FIELDS.forEach(k => { if (body[k] !== undefined) d.settings[k] = body[k]; });
+  if (d.settings.lowStockThreshold !== undefined) {
+    d.settings.lowStockThreshold = Math.max(0, Number(d.settings.lowStockThreshold) || 0);
+  }
+  save();
+  res.json(publicSettings());
+});
+
+/* ================= SAO LƯU / PHỤC HỒI ================= */
+app.get('/api/backup', adminOnly, (req, res) => {
+  res.setHeader('Content-Disposition', `attachment; filename="pmbanhang-backup-${new Date().toISOString().slice(0, 10)}.json"`);
+  res.json(db());
+});
+
+app.post('/api/restore', adminOnly, (req, res) => {
+  const b = req.body || {};
+  if (!Array.isArray(b.products) || !Array.isArray(b.invoices)) {
+    return res.status(400).json({ error: 'File sao lưu không hợp lệ' });
+  }
+  const d = db();
+  d.settings = { ...d.settings, ...(b.settings || {}), managerPassword: d.settings.managerPassword };
+  d.categories = b.categories || [];
+  d.products = b.products;
+  d.customers = b.customers || [];
+  d.invoices = b.invoices;
+  d.stockMoves = b.stockMoves || [];
+  d.payments = b.payments || [];
+  save();
+  res.json({ ok: true });
+});
+
+/* ================= PHỤC VỤ GIAO DIỆN ================= */
+// - Chạy bằng node: phục vụ thư mục client/dist
+// - Chạy bằng file .exe (Node SEA): phục vụ giao diện đã nhúng trong file thực thi
+// (fs / path đã require ở đầu file)
+const { isSea } = require('./store');
+
+const DIST = path.join(__dirname, '..', '..', 'client', 'dist');
+
+function serveFromExe() {
+  const sea = require('node:sea');
+  const files = new Map();
+  for (const key of sea.getAssetKeys()) {
+    if (key.startsWith('client/')) {
+      files.set('/' + key.slice('client/'.length), Buffer.from(sea.getAsset(key)));
+    }
+  }
+  console.log(`[PMBANHANG] Giao diện nhúng: ${files.size} file`);
+
+  app.use((req, res, next) => {
+    if (req.method !== 'GET' || req.path.startsWith('/api')) return next();
+    const hit = files.get(req.path);
+    if (hit) {
+      res.type(path.extname(req.path) || 'html').send(hit);
+      return;
+    }
+    // Không tìm thấy -> trả index.html để SPA tự điều hướng
+    const index = files.get('/index.html');
+    if (index) res.type('html').send(index);
+    else next();
+  });
+}
+
+if (isSea) {
+  serveFromExe();
+} else if (fs.existsSync(path.join(DIST, 'index.html'))) {
+  app.use(express.static(DIST));
+  app.get(/^(?!\/api).*/, (req, res) => res.sendFile(path.join(DIST, 'index.html')));
+}
+
+/* ================= KHỞI ĐỘNG ================= */
+/** Liệt kê địa chỉ IP trong mạng LAN để điện thoại cùng WiFi truy cập */
+function lanUrls(port) {
+  const os = require('os');
+  const out = [];
+  for (const list of Object.values(os.networkInterfaces())) {
+    for (const ni of list || []) {
+      if (ni.family === 'IPv4' && !ni.internal) out.push(`http://${ni.address}:${port}`);
+    }
+  }
+  return out;
+}
+
+function start(port, tried = 0) {
+  activePort = port;
+  // 0.0.0.0: máy khác trong cùng WiFi (điện thoại) truy cập được
+  const server = app.listen(port, '0.0.0.0', () => {
+    const url = `http://localhost:${port}`;
+    console.log('');
+    console.log('  ===============================================');
+    console.log('   PMBANHANG - Quan ly kho & ban hang');
+    console.log(`   May tinh  : ${url}`);
+    const lan = lanUrls(port);
+    if (lan.length) console.log(`   Dien thoai: ${lan[0]}   (cung WiFi)`);
+    console.log(`   API       : ${url}/api`);
+    console.log('   Dang nhap : admin / 123456  (hoac quanly / 123456)');
+    console.log('   Tat ung dung: dong cua so nay');
+    console.log('  ===============================================');
+    console.log('');
+
+    // Bản .exe: tự mở trình duyệt cho người dùng
+    if (isSea) {
+      try { require('child_process').exec(`start "" "${url}"`); } catch { /* bỏ qua */ }
+    }
+  });
+
+  server.on('error', err => {
+    if (err.code === 'EADDRINUSE' && tried < 20) {
+      start(port + 1, tried + 1);       // cổng bận -> thử cổng kế tiếp
+    } else {
+      console.error('Không khởi động được server:', err.message);
+    }
+  });
+}
+
+initStore()
+  .then(() => start(PORT))
+  .catch(err => {
+    console.error('Không khởi tạo được dữ liệu:', err.message);
+    process.exit(1);
+  });
