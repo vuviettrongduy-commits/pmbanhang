@@ -42,13 +42,33 @@ export default function Products({ data, reload, initialSearch = '', isAdmin = f
   const [supForm, setSupForm] = useState(EMPTY_SUP);
   const [supErr, setSupErr] = useState('');
   const [payingSup, setPayingSup] = useState(null);   // { supplier, amount, note }
-  const [supDetail, setSupDetail] = useState(null);   // { supplier, moves, payments }
+  const [supDetail, setSupDetail] = useState(null);   // { supplier, moves, payments, byProduct, summary }
+  const [supFilter, setSupFilter] = useState('');     // lọc sản phẩm theo Nhà phân phối
+  const [importingSupInfo, setImportingSupInfo] = useState(null); // phân tích công nợ NPP đang chọn khi nhập
+  const [movesSupFilter, setMovesSupFilter] = useState('');
+  const [movesOnlyDebt, setMovesOnlyDebt] = useState(false);
+  const [detailFilter, setDetailFilter] = useState({ q: '', from: '', to: '' });
 
   const suppliers = data.suppliers || [];
   const totalSupDebt = useMemo(
     () => suppliers.reduce((s, x) => s + (Number(x.debt) || 0), 0),
     [suppliers],
   );
+  const selectedFilterSup = useMemo(
+    () => (supFilter ? suppliers.find(s => s.id === supFilter) || null : null),
+    [suppliers, supFilter],
+  );
+
+  /* Khi chọn NPP trong cửa sổ Nhập kho -> tự động tải phân tích công nợ NPP đó */
+  useEffect(() => {
+    const sid = importing?.supplierId;
+    if (!sid) { setImportingSupInfo(null); return; }
+    let alive = true;
+    api.suppliers.detail(sid)
+      .then(res => { if (alive) setImportingSupInfo(res); })
+      .catch(() => { if (alive) setImportingSupInfo(null); });
+    return () => { alive = false; };
+  }, [importing?.supplierId]);
 
   /* data.products thay đổi sau khi reload() -> đồng bộ lại list */
   useEffect(() => { setList(data.products); }, [data.products]);
@@ -60,6 +80,7 @@ export default function Products({ data, reload, initialSearch = '', isAdmin = f
   const filtered = useMemo(() => {
     let arr = list;
     if (cat) arr = arr.filter(p => p.cat === cat);
+    if (supFilter) arr = arr.filter(p => Array.isArray(p.supplierIds) && p.supplierIds.includes(supFilter));
     if (onlyLow) arr = arr.filter(p => p.stock <= threshold);
     const k = q.trim().toLowerCase();
     if (k) {
@@ -69,7 +90,7 @@ export default function Products({ data, reload, initialSearch = '', isAdmin = f
         (p.brand || '').toLowerCase().includes(k));
     }
     return arr;
-  }, [list, cat, onlyLow, q, threshold]);
+  }, [list, cat, supFilter, onlyLow, q, threshold]);
 
   const openAdd = () => {
     setForm({ ...EMPTY, id: nextProductCode(data.products), unit: 'cái' });
@@ -226,7 +247,10 @@ export default function Products({ data, reload, initialSearch = '', isAdmin = f
   };
 
   const openSupplierDetail = async s => {
-    try { setSupDetail(await api.suppliers.detail(s.id)); } catch (e) { toast(e.message); }
+    try {
+      setDetailFilter({ q: '', from: '', to: '' });
+      setSupDetail(await api.suppliers.detail(s.id));
+    } catch (e) { toast(e.message); }
   };
 
   /* Mở sổ kho (lịch sử nhập/xuất) */
@@ -258,8 +282,16 @@ export default function Products({ data, reload, initialSearch = '', isAdmin = f
   return (
     <>
       <div className="card filter-bar">
-        <input className="field" style={{ width: 260 }} placeholder="Tìm mã, tên, hãng…"
+        <input className="field" style={{ width: 220 }} placeholder="Tìm mã, tên, hãng…"
           value={q} onChange={e => setQ(e.target.value)} />
+        <select className="field" style={{ width: 210 }} value={supFilter} onChange={e => setSupFilter(e.target.value)}>
+          <option value="">Tất cả nhà phân phối</option>
+          {suppliers.map(s => (
+            <option key={s.id} value={s.id}>
+              {s.name}{s.debt > 0 ? ` (Nợ ${fmt(s.debt)})` : ''}
+            </option>
+          ))}
+        </select>
         <label style={{ display: 'flex', alignItems: 'center', gap: 6, fontSize: 12.5, color: '#5b6478' }}>
           <input type="checkbox" checked={onlyLow} onChange={e => setOnlyLow(e.target.checked)} />
           Chỉ hiện sắp hết hàng
@@ -268,10 +300,44 @@ export default function Products({ data, reload, initialSearch = '', isAdmin = f
         <button className="btn ghost" onClick={openSuppliersModal}>
           🏭 Nhà phân phối{totalSupDebt > 0 ? ` · Nợ ${fmt(totalSupDebt)}` : ''}
         </button>
-        <button className="btn ghost" onClick={openMoves}>▤ Sổ kho</button>
+        <button className="btn ghost" onClick={() => { setMovesSupFilter(supFilter || ''); setMovesOnlyDebt(false); openMoves(); }}>▤ Sổ kho</button>
         <button className="btn ghost" onClick={exportCsv}>⬇ Xuất CSV</button>
         <button className="btn" onClick={openAdd}>＋ Thêm sản phẩm</button>
       </div>
+
+      {selectedFilterSup && (
+        <div
+          className="card mb14"
+          style={{
+            padding: '12px 16px',
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'space-between',
+            flexWrap: 'wrap',
+            gap: 12,
+            borderColor: selectedFilterSup.debt > 0 ? 'var(--red-border)' : 'var(--primary-border)',
+            background: selectedFilterSup.debt > 0 ? 'var(--red-soft)' : 'var(--primary-soft)',
+          }}
+        >
+          <div style={{ fontSize: 13 }}>
+            <span>Đang lọc theo NPP: <b>{selectedFilterSup.name}</b></span>
+            {selectedFilterSup.phone && <span style={{ color: 'var(--muted)' }}> · {selectedFilterSup.phone}</span>}
+            <span> · Đã nhập <b>{filtered.length}</b> mặt hàng · Công nợ phải trả: </span>
+            <b style={{ color: selectedFilterSup.debt > 0 ? 'var(--red)' : 'var(--green)' }}>
+              {fmt(selectedFilterSup.debt || 0)}
+            </b>
+          </div>
+          <div style={{ display: 'flex', gap: 8 }}>
+            <button className="btn ghost sm" onClick={() => openSupplierDetail(selectedFilterSup)}>Phân tích công nợ</button>
+            {selectedFilterSup.debt > 0 && (
+              <button className="btn green sm" onClick={() => setPayingSup({ supplier: selectedFilterSup, amount: selectedFilterSup.debt, note: 'Trả nợ nhập hàng' })}>
+                Trả nợ NPP
+              </button>
+            )}
+            <button className="btn ghost sm" onClick={() => setSupFilter('')}>Bỏ lọc</button>
+          </div>
+        </div>
+      )}
 
       <Card
         title="Sản phẩm & tồn kho"
@@ -453,9 +519,52 @@ export default function Products({ data, reload, initialSearch = '', isAdmin = f
                   </option>
                 ))}
               </select>
-              {selSup && selSup.debt > 0 && (
-                <div className="hint" style={{ marginTop: 4 }}>
-                  Nợ cũ với {selSup.name}: <b style={{ color: 'var(--red)' }}>{fmt(selSup.debt)}</b>
+              {selSup && (
+                <div
+                  className="summary-box"
+                  style={{ marginTop: 8, background: 'var(--bg-subtle)', borderColor: selSup.debt > 0 ? 'var(--red-border)' : 'var(--line)' }}
+                >
+                  <div style={{ fontSize: 12, fontWeight: 700, marginBottom: 4, color: 'var(--text)' }}>
+                    Phân tích công nợ — {selSup.name}
+                  </div>
+                  {importingSupInfo && importingSupInfo.supplier?.id === selSup.id ? (
+                    <>
+                      <div className="summary-row">
+                        <span>Số lần đã nhập</span>
+                        <b>{num(importingSupInfo.summary?.totalImports || 0)} phiếu</b>
+                      </div>
+                      <div className="summary-row">
+                        <span>Tổng giá trị đã nhập</span>
+                        <b>{fmt(importingSupInfo.summary?.totalCost || 0)}</b>
+                      </div>
+                      <div className="summary-row">
+                        <span>Đã thanh toán ({importingSupInfo.summary?.paidPct ?? 100}%)</span>
+                        <b style={{ color: 'var(--green)' }}>{fmt(importingSupInfo.summary?.totalPaid || 0)}</b>
+                      </div>
+                      <div className="summary-row">
+                        <span>Đang còn nợ NPP</span>
+                        <b style={{ color: selSup.debt > 0 ? 'var(--red)' : 'var(--green)' }}>{fmt(selSup.debt || 0)}</b>
+                      </div>
+                      {importingSupInfo.moves?.slice(0, 3).length > 0 && (
+                        <div style={{ marginTop: 6, paddingTop: 6, borderTop: '1px dashed var(--line)', fontSize: 11.5, color: 'var(--muted)' }}>
+                          <div><b>Nhập gần đây:</b></div>
+                          {importingSupInfo.moves.slice(0, 3).map(m => (
+                            <div key={m.id} style={{ display: 'flex', justifyContent: 'space-between', marginTop: 2 }}>
+                              <span>{fmtDate(m.date)} · {m.productName} ({num(m.qty)})</span>
+                              <span style={{ color: m.debtAmount > 0 ? 'var(--red)' : 'var(--muted)' }}>
+                                {m.debtAmount > 0 ? `Nợ ${fmt(m.debtAmount)}` : 'Đã trả đủ'}
+                              </span>
+                            </div>
+                          ))}
+                        </div>
+                      )}
+                    </>
+                  ) : (
+                    <div className="summary-row">
+                      <span>Nợ hiện tại với {selSup.name}</span>
+                      <b style={{ color: selSup.debt > 0 ? 'var(--red)' : 'var(--green)' }}>{fmt(selSup.debt || 0)}</b>
+                    </div>
+                  )}
                 </div>
               )}
             </div>
@@ -536,42 +645,81 @@ export default function Products({ data, reload, initialSearch = '', isAdmin = f
       })()}
 
       {/* ===== Modal sổ kho ===== */}
-      {moves && (
-        <Modal title="Sổ kho — lịch sử nhập / xuất" width={760} onClose={() => setMoves(null)}
-          footer={<button className="btn ghost" onClick={() => setMoves(null)}>Đóng</button>}>
-          {!moves.length ? (
-            <EmptyState icon="▤" title="Chưa có giao dịch kho" />
-          ) : (
-            <div className="table-wrap" style={{ maxHeight: 420, overflowY: 'auto' }}>
-              <table>
-                <thead>
-                  <tr><th>Ngày</th><th>Sản phẩm</th><th>Loại</th><th className="center">Thay đổi</th><th>Nhà phân phối / Ghi chú</th></tr>
-                </thead>
-                <tbody>
-                  {moves.map(m => (
-                    <tr key={m.id}>
-                      <td>{m.date}</td>
-                      <td>{m.productName || m.productId}</td>
-                      <td>
-                        <Badge tone={m.type === 'import' ? 'green' : m.type === 'sale' ? 'blue' : m.type === 'return' ? 'purple' : 'amber'}>
-                          {m.type === 'import' ? 'Nhập kho' : m.type === 'sale' ? 'Bán hàng' : m.type === 'return' ? 'Trả hàng' : 'Điều chỉnh'}
-                        </Badge>
-                      </td>
-                      <td className="center" style={{ color: m.qty >= 0 ? 'var(--green)' : 'var(--red)', fontWeight: 600 }}>
-                        {m.qty >= 0 ? '+' : ''}{num(m.qty)}
-                      </td>
-                      <td style={{ color: 'var(--muted)', fontSize: 12 }}>
-                        {m.supplierName && <div><b>NPP: {m.supplierName}</b>{m.debtAmount > 0 ? <span style={{ color: 'var(--red)' }}> · Nợ {fmt(m.debtAmount)}</span> : ''}</div>}
-                        <div>{m.note}</div>
-                      </td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
+      {moves && (() => {
+        const filteredMoves = moves.filter(m => {
+          if (movesSupFilter && m.supplierId !== movesSupFilter) return false;
+          if (movesOnlyDebt && !(Number(m.debtAmount || 0) > 0)) return false;
+          return true;
+        });
+        const mvTotal = filteredMoves.reduce((s, m) => s + Number(m.totalCost || 0), 0);
+        const mvPaid = filteredMoves.reduce((s, m) => s + Number(m.paidAmount || 0), 0);
+        const mvDebt = filteredMoves.reduce((s, m) => s + Number(m.debtAmount || 0), 0);
+
+        return (
+          <Modal title="Sổ kho — lịch sử nhập / xuất" width={820} onClose={() => setMoves(null)}
+            footer={<button className="btn ghost" onClick={() => setMoves(null)}>Đóng</button>}>
+            <div style={{ display: 'flex', gap: 10, alignItems: 'center', flexWrap: 'wrap', marginBottom: 12 }}>
+              <select
+                className="field"
+                style={{ width: 230 }}
+                value={movesSupFilter}
+                onChange={e => setMovesSupFilter(e.target.value)}
+              >
+                <option value="">Tất cả nhà phân phối</option>
+                {suppliers.map(s => (
+                  <option key={s.id} value={s.id}>{s.name}</option>
+                ))}
+              </select>
+              <label style={{ display: 'flex', alignItems: 'center', gap: 6, fontSize: 12.5, color: 'var(--muted)' }}>
+                <input type="checkbox" checked={movesOnlyDebt} onChange={e => setMovesOnlyDebt(e.target.checked)} />
+                Chỉ hiện phiếu còn nợ NPP
+              </label>
+              <div style={{ marginLeft: 'auto', fontSize: 12, color: 'var(--muted)' }}>
+                Tổng nhập: <b style={{ color: 'var(--text)' }}>{fmt(mvTotal)}</b> · Đã trả: <b style={{ color: 'var(--green)' }}>{fmt(mvPaid)}</b>
+                {mvDebt > 0 && <> · Còn nợ: <b style={{ color: 'var(--red)' }}>{fmt(mvDebt)}</b></>}
+              </div>
             </div>
-          )}
-        </Modal>
-      )}
+
+            {!filteredMoves.length ? (
+              <EmptyState icon="▤" title="Không có giao dịch kho phù hợp" />
+            ) : (
+              <div className="table-wrap" style={{ maxHeight: 420, overflowY: 'auto' }}>
+                <table>
+                  <thead>
+                    <tr><th>Ngày</th><th>Sản phẩm</th><th>Loại</th><th className="center">Thay đổi</th><th>Nhà phân phối / Ghi chú</th></tr>
+                  </thead>
+                  <tbody>
+                    {filteredMoves.map(m => (
+                      <tr key={m.id}>
+                        <td>{m.date}</td>
+                        <td>{m.productName || m.productId}</td>
+                        <td>
+                          <Badge tone={m.type === 'import' ? 'green' : m.type === 'sale' ? 'blue' : m.type === 'return' ? 'purple' : 'amber'}>
+                            {m.type === 'import' ? 'Nhập kho' : m.type === 'sale' ? 'Bán hàng' : m.type === 'return' ? 'Trả hàng' : 'Điều chỉnh'}
+                          </Badge>
+                        </td>
+                        <td className="center" style={{ color: m.qty >= 0 ? 'var(--green)' : 'var(--red)', fontWeight: 600 }}>
+                          {m.qty >= 0 ? '+' : ''}{num(m.qty)}
+                        </td>
+                        <td style={{ color: 'var(--muted)', fontSize: 12 }}>
+                          {m.supplierName && (
+                            <div>
+                              <b>NPP: {m.supplierName}</b>
+                              {m.totalCost > 0 && <> · {fmt(m.totalCost)}</>}
+                              {m.debtAmount > 0 && <span style={{ color: 'var(--red)' }}> · Nợ {fmt(m.debtAmount)}</span>}
+                            </div>
+                          )}
+                          <div>{m.note}</div>
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            )}
+          </Modal>
+        );
+      })()}
 
       {/* ===== Modal danh sách Nhà phân phối & công nợ nhập hàng ===== */}
       {supModal && (
@@ -720,73 +868,156 @@ export default function Products({ data, reload, initialSearch = '', isAdmin = f
         </Modal>
       )}
 
-      {/* ===== Modal chi tiết nhập hàng & trả nợ NPP ===== */}
-      {supDetail && (
-        <Modal
-          title={`Chi tiết NPP — ${supDetail.supplier.name}`}
-          width={740}
-          onClose={() => setSupDetail(null)}
-          footer={
-            <>
-              <button className="btn ghost" onClick={() => setSupDetail(null)}>Đóng</button>
-              {supDetail.supplier.debt > 0 && (
-                <button className="btn green" onClick={() => setPayingSup({ supplier: supDetail.supplier, amount: supDetail.supplier.debt, note: 'Trả nợ nhập hàng' })}>
-                  Trả nợ ({fmt(supDetail.supplier.debt)})
-                </button>
-              )}
-            </>
-          }
-        >
-          <div className="summary-box mb12">
-            <div className="summary-row"><span>Nhà phân phối</span><b>{supDetail.supplier.name}{supDetail.supplier.phone ? ` · ${supDetail.supplier.phone}` : ''}</b></div>
-            {supDetail.supplier.note && <div className="summary-row"><span>Ghi chú</span><span>{supDetail.supplier.note}</span></div>}
-            <div className="summary-row"><span>Còn nợ NPP</span><b style={{ color: supDetail.supplier.debt > 0 ? 'var(--red)' : 'var(--green)' }}>{fmt(supDetail.supplier.debt || 0)}</b></div>
-          </div>
+      {/* ===== Modal chi tiết & phân tích công nợ NPP ===== */}
+      {supDetail && (() => {
+        const sum = supDetail.summary || {};
+        const dk = detailFilter.q.trim().toLowerCase();
+        const filteredSupMoves = (supDetail.moves || []).filter(m => {
+          if (dk && !String(m.productName || '').toLowerCase().includes(dk)) return false;
+          if (detailFilter.from && m.date < detailFilter.from) return false;
+          if (detailFilter.to && m.date > detailFilter.to) return false;
+          return true;
+        });
 
-          <div style={{ fontWeight: 600, fontSize: 13, marginBottom: 8 }}>Lịch sử nhập hàng ({supDetail.moves.length})</div>
-          {!supDetail.moves.length ? (
-            <div className="hint mb12">Chưa có phiếu nhập nào từ nhà phân phối này.</div>
-          ) : (
-            <div className="table-wrap mb14" style={{ maxHeight: 220, overflowY: 'auto' }}>
-              <table>
-                <thead><tr><th>Ngày</th><th>Sản phẩm</th><th className="center">SL</th><th className="money">Tổng nhập</th><th className="money">Đã trả</th><th className="money">Ghi nợ</th></tr></thead>
-                <tbody>
-                  {supDetail.moves.map(m => (
-                    <tr key={m.id}>
-                      <td>{fmtDate(m.date)}</td>
-                      <td>{m.productName}</td>
-                      <td className="center">{num(m.qty)}</td>
-                      <td className="money">{fmt(m.totalCost || 0)}</td>
-                      <td className="money">{fmt(m.paidAmount || 0)}</td>
-                      <td className="money" style={{ color: m.debtAmount > 0 ? 'var(--red)' : 'var(--muted)' }}>{fmt(m.debtAmount || 0)}</td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
+        return (
+          <Modal
+            title={`Phân tích công nợ NPP — ${supDetail.supplier.name}`}
+            width={820}
+            onClose={() => setSupDetail(null)}
+            footer={
+              <>
+                <button className="btn ghost" onClick={() => setSupDetail(null)}>Đóng</button>
+                {supDetail.supplier.debt > 0 && (
+                  <button className="btn green" onClick={() => setPayingSup({ supplier: supDetail.supplier, amount: supDetail.supplier.debt, note: 'Trả nợ nhập hàng' })}>
+                    Trả nợ ({fmt(supDetail.supplier.debt)})
+                  </button>
+                )}
+              </>
+            }
+          >
+            <div className="kpi-grid mb12" style={{ gridTemplateColumns: 'repeat(4, minmax(0, 1fr))', gap: 10 }}>
+              <div className="summary-box">
+                <div style={{ fontSize: 11, color: 'var(--muted)' }}>Tổng giá trị nhập ({sum.totalImports || 0} lần)</div>
+                <b style={{ fontSize: 15 }}>{fmt(sum.totalCost || 0)}</b>
+              </div>
+              <div className="summary-box">
+                <div style={{ fontSize: 11, color: 'var(--muted)' }}>Đã thanh toán</div>
+                <b style={{ fontSize: 15, color: 'var(--green)' }}>{fmt(sum.totalPaid || 0)}</b>
+              </div>
+              <div className="summary-box">
+                <div style={{ fontSize: 11, color: 'var(--muted)' }}>Còn nợ NPP</div>
+                <b style={{ fontSize: 15, color: (supDetail.supplier.debt || 0) > 0 ? 'var(--red)' : 'var(--green)' }}>
+                  {fmt(supDetail.supplier.debt || 0)}
+                </b>
+              </div>
+              <div className="summary-box">
+                <div style={{ fontSize: 11, color: 'var(--muted)' }}>Tỷ lệ đã trả</div>
+                <b style={{ fontSize: 15, color: 'var(--primary)' }}>{sum.paidPct ?? 100}%</b>
+              </div>
             </div>
-          )}
 
-          {supDetail.payments.length > 0 && (
-            <>
-              <div style={{ fontWeight: 600, fontSize: 13, marginBottom: 8 }}>Lịch sử trả nợ ({supDetail.payments.length})</div>
-              <div className="table-wrap" style={{ maxHeight: 160, overflowY: 'auto' }}>
+            {supDetail.byProduct?.length > 0 && (
+              <>
+                <div style={{ fontWeight: 600, fontSize: 13, marginBottom: 6 }}>
+                  Phân tích theo sản phẩm đã nhập ({supDetail.byProduct.length} SP)
+                </div>
+                <div className="table-wrap mb12" style={{ maxHeight: 160, overflowY: 'auto' }}>
+                  <table>
+                    <thead>
+                      <tr><th>Sản phẩm</th><th className="center">Lần nhập</th><th className="center">Tổng SL</th><th className="money">Tổng tiền</th><th className="money">Nợ còn lại</th></tr>
+                    </thead>
+                    <tbody>
+                      {supDetail.byProduct.map(bp => (
+                        <tr key={bp.productId}>
+                          <td><b>{bp.productName}</b></td>
+                          <td className="center">{num(bp.imports)}</td>
+                          <td className="center">{num(bp.totalQty)}</td>
+                          <td className="money">{fmt(bp.totalCost)}</td>
+                          <td className="money" style={{ color: bp.debtAmount > 0 ? 'var(--red)' : 'var(--muted)' }}>
+                            {fmt(bp.debtAmount)}
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              </>
+            )}
+
+            <div style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap', marginBottom: 8 }}>
+              <span style={{ fontWeight: 600, fontSize: 13 }}>Lịch sử nhập ({filteredSupMoves.length})</span>
+              <input
+                className="field"
+                style={{ width: 180, marginLeft: 'auto' }}
+                placeholder="Lọc theo sản phẩm…"
+                value={detailFilter.q}
+                onChange={e => setDetailFilter(f => ({ ...f, q: e.target.value }))}
+              />
+              <input
+                type="date"
+                className="field"
+                style={{ width: 135 }}
+                value={detailFilter.from}
+                onChange={e => setDetailFilter(f => ({ ...f, from: e.target.value }))}
+              />
+              <input
+                type="date"
+                className="field"
+                style={{ width: 135 }}
+                value={detailFilter.to}
+                onChange={e => setDetailFilter(f => ({ ...f, to: e.target.value }))}
+              />
+            </div>
+
+            {!filteredSupMoves.length ? (
+              <div className="hint mb12">Chưa có phiếu nhập nào phù hợp bộ lọc.</div>
+            ) : (
+              <div className="table-wrap mb14" style={{ maxHeight: 190, overflowY: 'auto' }}>
                 <table>
-                  <thead><tr><th>Ngày</th><th className="money">Số tiền trả</th><th>Ghi chú</th></tr></thead>
+                  <thead><tr><th>Ngày</th><th>Sản phẩm</th><th className="center">SL</th><th className="money">Tổng nhập</th><th className="money">Đã trả</th><th className="money">Ghi nợ</th></tr></thead>
                   <tbody>
-                    {supDetail.payments.map(p => (
-                      <tr key={p.id}>
-                        <td>{fmtDate(p.date)}</td>
-                        <td className="money" style={{ color: 'var(--green)' }}>−{fmt(p.amount)}</td>
-                        <td style={{ fontSize: 12, color: 'var(--muted)' }}>{p.note || '—'}</td>
+                    {filteredSupMoves.map(m => (
+                      <tr key={m.id}>
+                        <td>{fmtDate(m.date)}</td>
+                        <td>{m.productName}</td>
+                        <td className="center">{num(m.qty)}</td>
+                        <td className="money">{fmt(m.totalCost || 0)}</td>
+                        <td className="money">{fmt(m.paidAmount || 0)}</td>
+                        <td className="money" style={{ color: m.debtAmount > 0 ? 'var(--red)' : 'var(--muted)' }}>{fmt(m.debtAmount || 0)}</td>
                       </tr>
                     ))}
                   </tbody>
                 </table>
               </div>
-            </>
-          )}
-        </Modal>
-      )}
+            )}
+
+            {supDetail.payments.length > 0 && (
+              <>
+                <div style={{ fontWeight: 600, fontSize: 13, marginBottom: 8 }}>Lịch sử trả nợ ({supDetail.payments.length})</div>
+                <div className="table-wrap" style={{ maxHeight: 150, overflowY: 'auto' }}>
+                  <table>
+                    <thead><tr><th>Ngày</th><th className="money">Số tiền trả</th><th>Phân bổ phiếu nhập</th><th>Ghi chú</th></tr></thead>
+                    <tbody>
+                      {supDetail.payments.map(p => (
+                        <tr key={p.id}>
+                          <td>{fmtDate(p.date)}</td>
+                          <td className="money" style={{ color: 'var(--green)' }}>−{fmt(p.amount)}</td>
+                          <td style={{ fontSize: 11.5 }}>
+                            {(p.allocations && p.allocations.length)
+                              ? p.allocations.map(a => `${a.productName} (${fmt(a.amount)})`).join(', ')
+                              : 'Trả nợ chung'}
+                          </td>
+                          <td style={{ fontSize: 12, color: 'var(--muted)' }}>{p.note || '—'}</td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              </>
+            )}
+          </Modal>
+        );
+      })()}
     </>
   );
 }

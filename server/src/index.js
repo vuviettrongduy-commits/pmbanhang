@@ -83,10 +83,21 @@ function priceFor(product, custType) {
 app.get('/api/bootstrap', (req, res) => {
   const d = db();
   const { managerPassword, ...settings } = d.settings;   // không trả mật khẩu về client
+  const prodSupMap = new Map();
+  for (const m of d.stockMoves || []) {
+    if (m.type === 'import' && m.supplierId && m.productId) {
+      if (!prodSupMap.has(m.productId)) prodSupMap.set(m.productId, new Set());
+      prodSupMap.get(m.productId).add(m.supplierId);
+    }
+  }
+  const products = d.products.map(p => ({
+    ...p,
+    supplierIds: prodSupMap.has(p.id) ? [...prodSupMap.get(p.id)] : [],
+  }));
   res.json({
     settings,
     categories: d.categories,
-    products: d.products,
+    products,
     customers: d.customers,
     suppliers: d.suppliers || [],
   });
@@ -381,7 +392,55 @@ app.get('/api/suppliers/:id/detail', (req, res) => {
   const payments = (d.supplierPayments || [])
     .filter(p => p.supplierId === sup.id)
     .sort((a, b) => (b.date + b.id).localeCompare(a.date + a.id));
-  res.json({ supplier: sup, moves, payments });
+
+  let totalCost = 0, paidOnImport = 0, openMoveDebt = 0;
+  const byProdMap = new Map();
+  for (const m of moves) {
+    if (m.type !== 'import') continue;
+    const tc = Number(m.totalCost || 0);
+    const pa = Number(m.paidAmount || 0);
+    const da = Number(m.debtAmount || 0);
+    totalCost += tc;
+    paidOnImport += pa;
+    openMoveDebt += da;
+    const bp = byProdMap.get(m.productId) || {
+      productId: m.productId,
+      productName: m.productName,
+      imports: 0,
+      totalQty: 0,
+      totalCost: 0,
+      paidAmount: 0,
+      debtAmount: 0,
+    };
+    bp.imports += 1;
+    bp.totalQty = roundQty(bp.totalQty + Number(m.qty || 0));
+    bp.totalCost += tc;
+    bp.paidAmount += pa;
+    bp.debtAmount += da;
+    byProdMap.set(m.productId, bp);
+  }
+  const paidLater = payments.reduce((s, p) => s + Number(p.amount || 0), 0);
+  const currentDebt = round(sup.debt || 0);
+  const totalBase = Math.max(totalCost, currentDebt);
+  const totalPaid = Math.max(0, totalBase - currentDebt);
+  const paidPct = totalBase > 0 ? Math.round((totalPaid / totalBase) * 100) : 100;
+
+  res.json({
+    supplier: sup,
+    moves,
+    payments,
+    byProduct: [...byProdMap.values()].sort((a, b) => b.debtAmount - a.debtAmount || b.totalCost - a.totalCost),
+    summary: {
+      totalImports: moves.filter(m => m.type === 'import').length,
+      totalCost: round(totalCost),
+      paidOnImport: round(paidOnImport),
+      paidLater: round(paidLater),
+      totalPaid: round(totalPaid),
+      currentDebt,
+      openMoveDebt: round(openMoveDebt),
+      paidPct,
+    },
+  });
 });
 
 app.post('/api/suppliers/:id/pay', (req, res) => {
@@ -392,6 +451,23 @@ app.post('/api/suppliers/:id/pay', (req, res) => {
   if (amount <= 0) return res.status(400).json({ error: 'Số tiền trả phải lớn hơn 0' });
   if (amount > (sup.debt || 0)) return res.status(400).json({ error: `Chỉ còn nợ ${sup.debt || 0}` });
 
+  // Tự động phân bổ trả nợ vào các phiếu nhập còn nợ cũ nhất trước (FIFO)
+  let remaining = amount;
+  const allocations = [];
+  const openMoves = (d.stockMoves || [])
+    .filter(m => m.type === 'import' && m.supplierId === sup.id && Number(m.debtAmount || 0) > 0)
+    .sort((a, b) => (a.date + a.id).localeCompare(b.date + b.id));
+  for (const m of openMoves) {
+    if (remaining <= 0) break;
+    const take = Math.min(remaining, round(m.debtAmount));
+    if (take > 0) {
+      m.paidAmount = round(Number(m.paidAmount || 0) + take);
+      m.debtAmount = Math.max(0, round(Number(m.debtAmount || 0) - take));
+      allocations.push({ moveId: m.id, productName: m.productName, amount: take });
+      remaining = round(remaining - take);
+    }
+  }
+
   sup.debt = Math.max(0, round((sup.debt || 0) - amount));
   d.supplierPayments = d.supplierPayments || [];
   d.supplierPayments.push({
@@ -400,10 +476,11 @@ app.post('/api/suppliers/:id/pay', (req, res) => {
     supplierId: sup.id,
     supplierName: sup.name,
     amount,
+    allocations,
     note: String((req.body || {}).note || '').trim() || 'Trả nợ nhà phân phối',
   });
   save();
-  res.json(sup);
+  res.json({ ...sup, allocations });
 });
 
 /* ================= KHÁCH HÀNG ================= */
