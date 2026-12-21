@@ -79,15 +79,6 @@ const PAGES = [
     roles: ['admin', 'manager'],
   },
   {
-    key: 'categories',
-    label: 'Quản lý danh mục',
-    icon: FolderTree,
-    group: 'Danh mục & Kho',
-    title: 'Quản lý danh mục',
-    crumb: 'Phân loại nhóm ngành hàng & đơn vị tính',
-    roles: ['admin'],
-  },
-  {
     key: 'products',
     label: 'Quản lý sản phẩm',
     icon: Package,

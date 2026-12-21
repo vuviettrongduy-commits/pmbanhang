@@ -9,8 +9,19 @@ import { Card, Badge, Modal, EmptyState, useToast } from '../components/ui';
 
 const EMPTY = {
   id: '', name: '', cat: '', brand: '', cost: 0,
-  priceRetail: 0, priceWholesale: 0, stock: 0, unit: '', spec: '',
+  priceRetail: 0, priceWholesale: 0, stock: 0, unit: 'cái', spec: '',
 };
+
+/** Tự động gợi ý mã sản phẩm kế tiếp (VD: SP-01, SP-02...) */
+function nextProductCode(products = []) {
+  let max = 0;
+  for (const p of products) {
+    const m = /^SP-(\d+)$/i.exec(p.id || '');
+    if (m) max = Math.max(max, parseInt(m[1], 10));
+  }
+  const n = max + 1;
+  return `SP-${String(n).padStart(2, '0')}`;
+}
 
 export default function Products({ data, reload, initialSearch = '', isAdmin = false }) {
   const toast = useToast();
@@ -46,14 +57,13 @@ export default function Products({ data, reload, initialSearch = '', isAdmin = f
   }, [list, cat, onlyLow, q, threshold]);
 
   const openAdd = () => {
-    const firstCat = data.categories[0];
-    setForm({ ...EMPTY, cat: firstCat?.id || '', unit: '' });
+    setForm({ ...EMPTY, id: nextProductCode(data.products), unit: 'cái' });
     setErr('');
     setModal({ mode: 'add' });
   };
 
   const openEdit = p => {
-    setForm({ ...p, unit: p.unit || '' });
+    setForm({ ...p, unit: productUnit(p, catMap) });
     setErr('');
     setModal({ mode: 'edit', id: p.id });
   };
@@ -61,7 +71,6 @@ export default function Products({ data, reload, initialSearch = '', isAdmin = f
   const submit = async () => {
     setErr('');
     if (!form.name || form.name.trim().length < 2) { setErr('Tên sản phẩm phải có ít nhất 2 ký tự'); return; }
-    if (!form.cat) { setErr('Vui lòng chọn danh mục'); return; }
     if (Number(form.priceRetail) <= 0) { setErr('Giá bán lẻ phải lớn hơn 0'); return; }
     if (Number(form.priceWholesale) <= 0) { setErr('Giá bán buôn phải lớn hơn 0'); return; }
     try {
@@ -129,10 +138,6 @@ export default function Products({ data, reload, initialSearch = '', isAdmin = f
       <div className="card filter-bar">
         <input className="field" style={{ width: 260 }} placeholder="Tìm mã, tên, hãng…"
           value={q} onChange={e => setQ(e.target.value)} />
-        <select className="field" style={{ width: 190 }} value={cat} onChange={e => setCat(e.target.value)}>
-          <option value="">Tất cả danh mục</option>
-          {data.categories.map(c => <option key={c.id} value={c.id}>{c.name}</option>)}
-        </select>
         <label style={{ display: 'flex', alignItems: 'center', gap: 6, fontSize: 12.5, color: '#5b6478' }}>
           <input type="checkbox" checked={onlyLow} onChange={e => setOnlyLow(e.target.checked)} />
           Chỉ hiện sắp hết hàng
@@ -154,7 +159,7 @@ export default function Products({ data, reload, initialSearch = '', isAdmin = f
             <table>
               <thead>
                 <tr>
-                  <th>Mã SP</th><th>Tên sản phẩm</th><th>Danh mục</th>
+                  <th>Mã SP</th><th>Tên sản phẩm</th>
                   <th className="money">Giá vốn</th>
                   <th className="money">Giá bán lẻ</th>
                   <th className="money">Giá bán buôn</th>
@@ -173,7 +178,6 @@ export default function Products({ data, reload, initialSearch = '', isAdmin = f
                         <b>{p.name}</b>
                         {p.brand && <div style={{ fontSize: 11.5, color: 'var(--muted)' }}>{p.brand}</div>}
                       </td>
-                      <td>{c?.name || '—'}</td>
                       <td className="money">{fmt(p.cost)}</td>
                       <td className="money">{fmt(p.priceRetail)}</td>
                       <td className="money" style={{ color: 'var(--purple)' }}>{fmt(p.priceWholesale)}</td>
@@ -213,14 +217,15 @@ export default function Products({ data, reload, initialSearch = '', isAdmin = f
         >
           <div className="form-row mb12">
             <div>
-              <label className="lbl">Mã sản phẩm {modal.mode === 'add' && '(bỏ trống để tự sinh)'}</label>
+              <label className="lbl">Mã sản phẩm (tự động điền)</label>
               <input className="field" value={form.id} disabled={modal.mode === 'edit'}
-                onChange={e => setForm(f => ({ ...f, id: e.target.value }))} placeholder="VD: TL-005" />
+                onChange={e => setForm(f => ({ ...f, id: e.target.value }))} placeholder="VD: SP-01" />
             </div>
             <div>
-              <label className="lbl">Danh mục *</label>
-              <select className="field" value={form.cat} onChange={e => setForm(f => ({ ...f, cat: e.target.value }))}>
-                {data.categories.map(c => <option key={c.id} value={c.id}>{c.name}</option>)}
+              <label className="lbl">Đơn vị tính *</label>
+              <select className="field" value={form.unit || 'cái'}
+                onChange={e => setForm(f => ({ ...f, unit: e.target.value }))}>
+                {UNIT_OPTIONS.map(u => <option key={u} value={u}>{u}</option>)}
               </select>
             </div>
           </div>
@@ -228,22 +233,14 @@ export default function Products({ data, reload, initialSearch = '', isAdmin = f
           <div className="mb12">
             <label className="lbl">Tên sản phẩm *</label>
             <input className="field" value={form.name} autoFocus
-              onChange={e => setForm(f => ({ ...f, name: e.target.value }))} />
+              onChange={e => setForm(f => ({ ...f, name: e.target.value }))} placeholder="VD: Nồi cơm điện Sharp 1.8L" />
           </div>
 
-          <div className="grid-3 mb12">
+          <div className="form-row mb12">
             <div>
               <label className="lbl">Thương hiệu</label>
               <input className="field" value={form.brand}
                 onChange={e => setForm(f => ({ ...f, brand: e.target.value }))} />
-            </div>
-            <div>
-              <label className="lbl">Đơn vị tính</label>
-              <select className="field" value={form.unit || ''}
-                onChange={e => setForm(f => ({ ...f, unit: e.target.value }))}>
-                <option value="">Theo danh mục ({catMap.get(form.cat)?.unit || 'cái'})</option>
-                {UNIT_OPTIONS.map(u => <option key={u} value={u}>{u}</option>)}
-              </select>
             </div>
             <div>
               <label className="lbl">Tồn kho</label>

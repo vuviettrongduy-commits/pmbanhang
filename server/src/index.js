@@ -221,12 +221,12 @@ app.get('/api/products', (req, res) => res.json(db().products));
 app.post('/api/products', (req, res) => {
   const d = db();
   const b = req.body || {};
-  if (!b.name || !b.cat) return res.status(400).json({ error: 'Thiếu tên sản phẩm hoặc danh mục' });
+  if (!b.name || !String(b.name).trim()) return res.status(400).json({ error: 'Thiếu tên sản phẩm' });
   const priceRetail = round(b.priceRetail);
   const p = {
     id: b.id && String(b.id).trim() ? String(b.id).trim() : nextId('SP', d.products),
     name: String(b.name).trim(),
-    cat: b.cat,
+    cat: b.cat || '',
     brand: b.brand || '',
     cost: round(b.cost),
     priceRetail,
