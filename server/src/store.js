@@ -40,6 +40,8 @@ function normalizeData(raw) {
   raw.settings = { ...defaultSettings(), ...(raw.settings || {}) };
   raw.stockMoves = raw.stockMoves || [];
   raw.payments = raw.payments || [];
+  raw.suppliers = raw.suppliers || [];
+  raw.supplierPayments = raw.supplierPayments || [];
   raw.users = raw.users && raw.users.length ? raw.users : defaultUsers();
   raw.sessions = raw.sessions || [];
   return raw;

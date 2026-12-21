@@ -88,6 +88,7 @@ app.get('/api/bootstrap', (req, res) => {
     categories: d.categories,
     products: d.products,
     customers: d.customers,
+    suppliers: d.suppliers || [],
   });
 });
 
@@ -269,15 +270,32 @@ app.get('/api/stock-moves', (req, res) => {
   res.json([...list].sort((a, b) => (b.date + b.id).localeCompare(a.date + a.id)).slice(0, 200));
 });
 
-/** Nhập thêm hàng vào kho */
+/** Nhập thêm hàng vào kho (có chọn Nhà phân phối & ghi nợ nhập hàng) */
 app.post('/api/products/:id/import', (req, res) => {
   const d = db();
   const p = d.products.find(x => x.id === req.params.id);
   if (!p) return res.status(404).json({ error: 'Không tìm thấy sản phẩm' });
-  const qty = roundQty((req.body || {}).qty);
+  const b = req.body || {};
+  const qty = roundQty(b.qty);
   if (qty <= 0) return res.status(400).json({ error: 'Số lượng nhập phải lớn hơn 0' });
 
+  const unitCost = b.unitCost !== undefined && b.unitCost !== '' ? Math.max(0, round(b.unitCost)) : round(p.cost);
+  const totalCost = round(qty * unitCost);
+  const rawPaid = b.paidAmount !== undefined && b.paidAmount !== '' ? round(b.paidAmount) : totalCost;
+  const paidAmount = Math.min(totalCost, Math.max(0, rawPaid));
+  const debtAmount = round(totalCost - paidAmount);
+
+  const sup = b.supplierId ? (d.suppliers || []).find(s => s.id === b.supplierId) || null : null;
+  if (debtAmount > 0 && !sup) {
+    return res.status(400).json({ error: 'Nhập hàng ghi nợ cần chọn Nhà phân phối (hoặc bấm "+ NPP mới")' });
+  }
+
   p.stock = roundQty((p.stock || 0) + qty);
+  if (unitCost > 0) p.cost = unitCost;
+  if (debtAmount > 0 && sup) {
+    sup.debt = round((sup.debt || 0) + debtAmount);
+  }
+
   d.stockMoves.push({
     id: `NK-${Date.now()}`,
     date: new Date().toISOString().slice(0, 10),
@@ -285,10 +303,107 @@ app.post('/api/products/:id/import', (req, res) => {
     productName: p.name,
     type: 'import',
     qty,
-    note: (req.body || {}).note || 'Nhập kho',
+    unitCost,
+    totalCost,
+    paidAmount,
+    debtAmount,
+    supplierId: sup ? sup.id : '',
+    supplierName: sup ? sup.name : '',
+    note: b.note || 'Nhập kho',
   });
   save();
   res.json(p);
+});
+
+/* ================= NHÀ PHÂN PHỐI & NỢ NHẬP HÀNG ================= */
+app.get('/api/suppliers', (req, res) => {
+  const d = db();
+  const stats = new Map();
+  for (const m of d.stockMoves || []) {
+    if (m.type !== 'import' || !m.supplierId) continue;
+    const s = stats.get(m.supplierId) || { imports: 0, totalValue: 0 };
+    s.imports += 1;
+    s.totalValue += Number(m.totalCost || 0);
+    stats.set(m.supplierId, s);
+  }
+  res.json((d.suppliers || []).map(sup => ({
+    ...sup,
+    imports: stats.get(sup.id)?.imports || 0,
+    totalValue: stats.get(sup.id)?.totalValue || 0,
+  })));
+});
+
+app.post('/api/suppliers', (req, res) => {
+  const d = db();
+  const b = req.body || {};
+  if (!b.name || String(b.name).trim().length < 2) {
+    return res.status(400).json({ error: 'Tên nhà phân phối phải có ít nhất 2 ký tự' });
+  }
+  d.suppliers = d.suppliers || [];
+  const sup = {
+    id: nextId('NPP', d.suppliers),
+    name: String(b.name).trim(),
+    phone: b.phone || '',
+    address: b.address || '',
+    debt: round(b.debt),
+    note: b.note || '',
+  };
+  d.suppliers.push(sup);
+  save();
+  res.status(201).json(sup);
+});
+
+app.put('/api/suppliers/:id', (req, res) => {
+  const d = db();
+  const sup = (d.suppliers || []).find(x => x.id === req.params.id);
+  if (!sup) return res.status(404).json({ error: 'Không tìm thấy nhà phân phối' });
+  const b = req.body || {};
+  ['name', 'phone', 'address', 'note'].forEach(k => { if (b[k] !== undefined) sup[k] = b[k]; });
+  if (b.debt !== undefined) sup.debt = Math.max(0, round(b.debt));
+  save();
+  res.json(sup);
+});
+
+app.delete('/api/suppliers/:id', (req, res) => {
+  const d = db();
+  d.suppliers = (d.suppliers || []).filter(s => s.id !== req.params.id);
+  save();
+  res.json({ ok: true });
+});
+
+app.get('/api/suppliers/:id/detail', (req, res) => {
+  const d = db();
+  const sup = (d.suppliers || []).find(x => x.id === req.params.id);
+  if (!sup) return res.status(404).json({ error: 'Không tìm thấy nhà phân phối' });
+  const moves = (d.stockMoves || [])
+    .filter(m => m.supplierId === sup.id)
+    .sort((a, b) => (b.date + b.id).localeCompare(a.date + a.id));
+  const payments = (d.supplierPayments || [])
+    .filter(p => p.supplierId === sup.id)
+    .sort((a, b) => (b.date + b.id).localeCompare(a.date + a.id));
+  res.json({ supplier: sup, moves, payments });
+});
+
+app.post('/api/suppliers/:id/pay', (req, res) => {
+  const d = db();
+  const sup = (d.suppliers || []).find(x => x.id === req.params.id);
+  if (!sup) return res.status(404).json({ error: 'Không tìm thấy nhà phân phối' });
+  const amount = round((req.body || {}).amount);
+  if (amount <= 0) return res.status(400).json({ error: 'Số tiền trả phải lớn hơn 0' });
+  if (amount > (sup.debt || 0)) return res.status(400).json({ error: `Chỉ còn nợ ${sup.debt || 0}` });
+
+  sup.debt = Math.max(0, round((sup.debt || 0) - amount));
+  d.supplierPayments = d.supplierPayments || [];
+  d.supplierPayments.push({
+    id: `PC-${Date.now()}`,
+    date: new Date().toISOString().slice(0, 10),
+    supplierId: sup.id,
+    supplierName: sup.name,
+    amount,
+    note: String((req.body || {}).note || '').trim() || 'Trả nợ nhà phân phối',
+  });
+  save();
+  res.json(sup);
 });
 
 /* ================= KHÁCH HÀNG ================= */

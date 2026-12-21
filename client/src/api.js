@@ -114,6 +114,15 @@ export const api = {
     list: (productId = '') => request('/stock-moves' + qs({ productId })),
   },
 
+  suppliers: {
+    list: () => request('/suppliers'),
+    create: body => request('/suppliers', { method: 'POST', body: JSON.stringify(body) }),
+    update: (id, body) => request(`/suppliers/${id}`, { method: 'PUT', body: JSON.stringify(body) }),
+    remove: id => request(`/suppliers/${id}`, { method: 'DELETE' }),
+    pay: (id, body) => request(`/suppliers/${id}/pay`, { method: 'POST', body: JSON.stringify(body) }),
+    detail: id => request(`/suppliers/${id}/detail`),
+  },
+
   customers: {
     list: (type = '') => request('/customers' + qs({ type })),
     create: body => request('/customers', { method: 'POST', body: JSON.stringify(body) }),
