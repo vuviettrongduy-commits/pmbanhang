@@ -191,8 +191,8 @@ export default function Products({ data, reload, initialSearch = '', isAdmin = f
                       </td>
                       <td className="center">
                         <button className="btn ghost sm" onClick={() => setImporting({ product: p, qty: '', note: '' })}>Nhập</button>{' '}
-                        <button className="btn ghost sm" onClick={() => openEdit(p)}>Sửa</button>
-                        {isAdmin && <>{' '}<button className="btn ghost sm" onClick={() => remove(p)}>Xóa</button></>}
+                        <button className="btn ghost sm" onClick={() => openEdit(p)}>Sửa</button>{' '}
+                        <button className="btn ghost sm" onClick={() => remove(p)}>Xóa</button>
                       </td>
                     </tr>
                   );

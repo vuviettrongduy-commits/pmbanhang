@@ -254,7 +254,7 @@ app.put('/api/products/:id', (req, res) => {
   res.json(p);
 });
 
-app.delete('/api/products/:id', adminOnly, (req, res) => {
+app.delete('/api/products/:id', (req, res) => {
   const d = db();
   d.products = d.products.filter(p => p.id !== req.params.id);
   save();
