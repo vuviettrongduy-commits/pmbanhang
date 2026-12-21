@@ -9,7 +9,7 @@ import { Card, Badge, Modal, EmptyState, useToast } from '../components/ui';
 
 const EMPTY = {
   id: '', name: '', cat: '', brand: '', cost: 0,
-  priceRetail: 0, priceWholesale: 0, stock: 0, unit: 'cái', spec: '',
+  priceRetail: 0, priceWholesale: 0, stock: 0, unit: 'cái', supplierId: '', paidAmount: '', spec: '',
 };
 
 const EMPTY_SUP = { name: '', phone: '', address: '', debt: 0, note: '' };
@@ -93,13 +93,19 @@ export default function Products({ data, reload, initialSearch = '', isAdmin = f
   }, [list, cat, supFilter, onlyLow, q, threshold]);
 
   const openAdd = () => {
-    setForm({ ...EMPTY, id: nextProductCode(data.products), unit: 'cái' });
+    setForm({
+      ...EMPTY,
+      id: nextProductCode(data.products),
+      unit: 'cái',
+      supplierId: supFilter || '',
+      paidAmount: '',
+    });
     setErr('');
     setModal({ mode: 'add' });
   };
 
   const openEdit = p => {
-    setForm({ ...p, unit: productUnit(p, catMap) });
+    setForm({ ...p, unit: productUnit(p, catMap), supplierId: p.supplierId || '', paidAmount: '' });
     setErr('');
     setModal({ mode: 'edit', id: p.id });
   };
@@ -137,7 +143,7 @@ export default function Products({ data, reload, initialSearch = '', isAdmin = f
       product: p,
       qty: '',
       unitCost: p.cost || 0,
-      supplierId: '',
+      supplierId: p.supplierId || '',
       paidAmount: '',
       note: '',
     });
@@ -207,8 +213,10 @@ export default function Products({ data, reload, initialSearch = '', isAdmin = f
         const created = await api.suppliers.create(supForm);
         toast(`Đã thêm NPP "${created.name}"`);
         await reload();
-        if (supFormModal.fromImport && importing) {
+        if (supFormModal.fromImport === true && importing) {
           setImporting(i => ({ ...i, supplierId: created.id }));
+        } else if (supFormModal.fromImport === 'product' && modal) {
+          setForm(f => ({ ...f, supplierId: created.id }));
         }
       } else {
         await api.suppliers.update(supFormModal.id, supForm);
@@ -460,6 +468,60 @@ export default function Products({ data, reload, initialSearch = '', isAdmin = f
           <div className="hint mb12">
             Giá bán buôn gợi ý mặc định = 93% giá bán lẻ, có thể sửa tay.
           </div>
+
+          <div className="mb12">
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 4 }}>
+              <label className="lbl" style={{ margin: 0 }}>Nhà phân phối</label>
+              <button type="button" className="btn ghost sm" onClick={() => openAddSupplier('product')}>＋ NPP mới</button>
+            </div>
+            <select
+              className="field"
+              value={form.supplierId || ''}
+              onChange={e => setForm(f => ({ ...f, supplierId: e.target.value }))}
+            >
+              <option value="">-- Không chọn --</option>
+              {suppliers.map(s => (
+                <option key={s.id} value={s.id}>
+                  {s.name}{s.phone ? ` (${s.phone})` : ''}{s.debt > 0 ? ` · Đang nợ ${fmt(s.debt)}` : ''}
+                </option>
+              ))}
+            </select>
+          </div>
+
+          {modal.mode === 'add' && form.supplierId && Number(form.stock) > 0 && Number(form.cost) > 0 && (() => {
+            const initTotal = Math.round((Number(form.stock) || 0) * (Number(form.cost) || 0));
+            const initPaid = form.paidAmount === ''
+              ? initTotal
+              : Math.max(0, Math.min(initTotal, Math.round(Number(form.paidAmount) || 0)));
+            const initDebt = Math.max(0, initTotal - initPaid);
+            return (
+              <div className="summary-box mb12" style={{ background: 'var(--bg-subtle)' }}>
+                <div style={{ fontSize: 12, fontWeight: 700, marginBottom: 6 }}>Tính công nợ nhập hàng ban đầu</div>
+                <div className="form-row mb12">
+                  <div>
+                    <label className="lbl">Đã trả NPP (đ)</label>
+                    <input
+                      className="field"
+                      type="number"
+                      min="0"
+                      placeholder={String(initTotal)}
+                      value={form.paidAmount}
+                      onChange={e => setForm(f => ({ ...f, paidAmount: e.target.value }))}
+                    />
+                  </div>
+                  <div style={{ display: 'flex', alignItems: 'flex-end', gap: 6 }}>
+                    <button type="button" className="btn ghost sm" onClick={() => setForm(f => ({ ...f, paidAmount: '' }))}>Trả đủ</button>
+                    <button type="button" className="btn ghost sm" onClick={() => setForm(f => ({ ...f, paidAmount: '0' }))}>Nợ hết</button>
+                  </div>
+                </div>
+                <div className="summary-row"><span>Tổng tiền hàng ({num(form.stock)} × {fmt(form.cost)})</span><b>{fmt(initTotal)}</b></div>
+                <div className="summary-row"><span>Đã trả NPP</span><span>{fmt(initPaid)}</span></div>
+                {initDebt > 0 && (
+                  <div className="summary-row"><span>Còn nợ NPP</span><b style={{ color: 'var(--red)' }}>{fmt(initDebt)}</b></div>
+                )}
+              </div>
+            );
+          })()}
 
           <div className="mb12">
             <label className="lbl">Quy cách / ghi chú</label>

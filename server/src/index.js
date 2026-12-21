@@ -90,10 +90,11 @@ app.get('/api/bootstrap', (req, res) => {
       prodSupMap.get(m.productId).add(m.supplierId);
     }
   }
-  const products = d.products.map(p => ({
-    ...p,
-    supplierIds: prodSupMap.has(p.id) ? [...prodSupMap.get(p.id)] : [],
-  }));
+  const products = d.products.map(p => {
+    const s = new Set(prodSupMap.get(p.id) || []);
+    if (p.supplierId) s.add(p.supplierId);
+    return { ...p, supplierIds: [...s] };
+  });
   res.json({
     settings,
     categories: d.categories,
@@ -235,6 +236,7 @@ app.post('/api/products', (req, res) => {
   const b = req.body || {};
   if (!b.name || !String(b.name).trim()) return res.status(400).json({ error: 'Thiếu tên sản phẩm' });
   const priceRetail = round(b.priceRetail);
+  const sup = b.supplierId ? (d.suppliers || []).find(s => s.id === b.supplierId) || null : null;
   const p = {
     id: b.id && String(b.id).trim() ? String(b.id).trim() : nextId('SP', d.products),
     name: String(b.name).trim(),
@@ -245,10 +247,38 @@ app.post('/api/products', (req, res) => {
     priceWholesale: round(b.priceWholesale) || Math.round((priceRetail * 0.93) / 1000) * 1000,
     stock: roundQty(b.stock),
     unit: String(b.unit || '').trim(),
+    supplierId: sup ? sup.id : '',
     spec: b.spec || '',
   };
   if (d.products.some(x => x.id === p.id)) return res.status(400).json({ error: 'Mã sản phẩm đã tồn tại' });
   d.products.push(p);
+
+  // Nếu chọn Nhà phân phối & có tồn kho ban đầu + giá vốn -> ghi nhận phiếu nhập và công nợ NPP
+  if (sup && p.stock > 0 && p.cost > 0) {
+    const totalCost = round(p.stock * p.cost);
+    const rawPaid = b.paidAmount !== undefined && b.paidAmount !== '' ? round(b.paidAmount) : totalCost;
+    const paidAmount = Math.min(totalCost, Math.max(0, rawPaid));
+    const debtAmount = round(totalCost - paidAmount);
+    if (debtAmount > 0) {
+      sup.debt = round((sup.debt || 0) + debtAmount);
+    }
+    d.stockMoves.push({
+      id: `NK-${Date.now()}`,
+      date: new Date().toISOString().slice(0, 10),
+      productId: p.id,
+      productName: p.name,
+      type: 'import',
+      qty: p.stock,
+      unitCost: p.cost,
+      totalCost,
+      paidAmount,
+      debtAmount,
+      supplierId: sup.id,
+      supplierName: sup.name,
+      note: 'Nhập kho ban đầu khi thêm sản phẩm',
+    });
+  }
+
   save();
   res.status(201).json(p);
 });
@@ -260,6 +290,7 @@ app.put('/api/products/:id', (req, res) => {
   const b = req.body || {};
   ['name', 'cat', 'brand', 'spec'].forEach(k => { if (b[k] !== undefined) p[k] = b[k]; });
   if (b.unit !== undefined) p.unit = String(b.unit || '').trim();
+  if (b.supplierId !== undefined) p.supplierId = String(b.supplierId || '').trim();
   ['cost', 'priceRetail', 'priceWholesale'].forEach(k => { if (b[k] !== undefined) p[k] = round(b[k]); });
   if (b.stock !== undefined) p.stock = roundQty(b.stock);
   save();
