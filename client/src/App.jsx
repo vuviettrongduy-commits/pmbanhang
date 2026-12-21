@@ -53,12 +53,12 @@ const ROLE_LABEL = { admin: 'Quản trị viên', manager: 'Quản lý' };
 const PAGES = [
   {
     key: 'dashboard',
-    label: 'Dashboard',
+    label: 'Tổng quan',
     icon: LayoutDashboard,
     group: 'Tổng quan',
-    title: 'Dashboard',
+    title: 'Tổng quan',
     crumb: 'Tổng quan hoạt động kinh doanh',
-    roles: ['admin'],
+    roles: ['admin', 'manager'],
   },
   {
     key: 'pos',
@@ -142,7 +142,14 @@ function Shell() {
       return null;
     }
   });
-  const [page, setPage] = useState('dashboard');
+  const [page, setPage] = useState(() => {
+    try {
+      const u = JSON.parse(localStorage.getItem(USER_KEY) || 'null');
+      return u && u.role !== 'admin' ? 'pos' : 'dashboard';
+    } catch {
+      return 'dashboard';
+    }
+  });
   const [data, setData] = useState({ categories: [], products: [], customers: [], settings: {} });
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
@@ -562,7 +569,7 @@ function Shell() {
             </div>
           ) : (
             <>
-              {current.key === 'dashboard' && <Dashboard data={data} onNavigate={setPage} />}
+              {current.key === 'dashboard' && <Dashboard data={data} onNavigate={setPage} isAdmin={isAdmin} />}
               {current.key === 'pos' && <POS data={data} reload={reload} />}
               {current.key === 'invoices' && (
                 <Invoices settings={data.settings} customers={data.customers} isAdmin={isAdmin} />
@@ -592,7 +599,7 @@ function Shell() {
       {/* ============ BOTTOM NAV (chi hien tren mobile) ============ */}
       <nav
         className="bottom-nav"
-        style={!isAdmin ? { gridTemplateColumns: 'repeat(4, 1fr)' } : undefined}
+        style={{ gridTemplateColumns: 'repeat(5, 1fr)' }}
       >
         {(isAdmin
           ? [
@@ -602,6 +609,7 @@ function Shell() {
               { key: 'customers', label: 'Khách', icon: UsersIcon },
             ]
           : [
+              { key: 'dashboard', label: 'Tổng quan', icon: LayoutDashboard },
               { key: 'pos', label: 'Bán hàng', icon: ShoppingCart },
               { key: 'invoices', label: 'Hóa đơn', icon: Receipt },
               { key: 'products', label: 'Sản phẩm', icon: Package },

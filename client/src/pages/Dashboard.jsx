@@ -144,8 +144,8 @@ function FinancialDayBars({ data = [] }) {
   );
 }
 
-export default function Dashboard({ data, onNavigate }) {
-  const [preset, setPreset] = useState('all');
+export default function Dashboard({ data, onNavigate, isAdmin = true }) {
+  const [preset, setPreset] = useState(isAdmin ? 'all' : 'today');
   const [custom, setCustom] = useState({ from: '', to: '' });
   const [dash, setDash] = useState(null);
   const [loading, setLoading] = useState(true);
@@ -205,6 +205,141 @@ export default function Dashboard({ data, onNavigate }) {
     ...(dash?.topProducts?.map(p => p.revenue) || [1]),
     1
   );
+
+  /* Chế độ Tổng quan tối giản cho Quản lý (mobile): ẩn Lợi nhuận, Giá trị tồn kho & biểu đồ nặng */
+  if (!isAdmin) {
+    const debtors = (data.customers || [])
+      .filter(c => c.debt > 0)
+      .sort((a, b) => b.debt - a.debt)
+      .slice(0, 5);
+
+    return (
+      <>
+        <div className="card filter-bar">
+          <div className="filter-presets">
+            {QUICK_PRESETS.map(qp => (
+              <button
+                key={qp.key}
+                type="button"
+                className={`filter-preset-btn ${preset === qp.key ? 'active' : ''}`}
+                onClick={() => setPreset(qp.key)}
+              >
+                {qp.label}
+              </button>
+            ))}
+          </div>
+          <div className="grow" />
+          <Badge tone="blue" dot>{num(k?.orders)} đơn</Badge>
+        </div>
+
+        <div className="kpi-grid">
+          <div className="card kpi">
+            <div className="top">
+              <span className="label">Doanh thu</span>
+              <span className="chip" style={{ background: 'var(--primary-soft)', color: 'var(--primary)', border: '1px solid var(--primary-border)' }}>
+                <DollarSign size={18} strokeWidth={2.5} />
+              </span>
+            </div>
+            <div className="value">{fmt(k?.revenue)}</div>
+            <div className="delta up">
+              <TrendingUp size={13} />
+              <span>Đã thu: {fmt(k?.collected)}</span>
+            </div>
+          </div>
+
+          <div className="card kpi">
+            <div className="top">
+              <span className="label">Số đơn hàng</span>
+              <span className="chip" style={{ background: 'var(--amber-soft)', color: 'var(--amber)', border: '1px solid var(--amber-border)' }}>
+                <ShoppingBag size={18} strokeWidth={2.5} />
+              </span>
+            </div>
+            <div className="value">{num(k?.orders)}</div>
+            <div className="delta mute"><span>trong {rangeLabel}</span></div>
+          </div>
+
+          <div className="card kpi" style={{ cursor: 'pointer' }} onClick={() => onNavigate('customers')}>
+            <div className="top">
+              <span className="label">Khách đang nợ</span>
+              <span className="chip" style={{ background: 'var(--red-soft)', color: 'var(--red)', border: '1px solid var(--red-border)' }}>
+                <CreditCard size={18} strokeWidth={2.5} />
+              </span>
+            </div>
+            <div className="value" style={{ color: k?.debt > 0 ? 'var(--red)' : 'var(--text)' }}>{fmt(k?.debt)}</div>
+            <div className="delta mute"><span>{k?.debtorCount || 0} khách đang nợ</span></div>
+          </div>
+
+          <div className="card kpi" style={{ cursor: 'pointer' }} onClick={() => onNavigate('products')}>
+            <div className="top">
+              <span className="label">SP sắp hết</span>
+              <span className="chip" style={{ background: 'var(--amber-soft)', color: 'var(--amber)', border: '1px solid var(--amber-border)' }}>
+                <AlertTriangle size={18} strokeWidth={2.5} />
+              </span>
+            </div>
+            <div className="value">{num(k?.lowStock || 0)}</div>
+            <div className="delta mute"><span>≤ {data.settings.lowStockThreshold || 5} đơn vị</span></div>
+          </div>
+        </div>
+
+        <div className="grid-2">
+          <Card
+            title="Khách hàng đang nợ"
+            sub={`${k?.debtorCount || 0} khách`}
+            icon={CreditCard}
+            right={<button className="btn ghost sm" onClick={() => onNavigate('customers')}>Thu nợ</button>}
+          >
+            {!debtors.length ? (
+              <EmptyState icon={<CreditCard size={24} style={{ color: 'var(--green)' }} />} title="Không có nợ tồn đọng" />
+            ) : (
+              <div className="table-wrap">
+                <table>
+                  <thead><tr><th>Khách hàng</th><th className="money">Còn nợ</th></tr></thead>
+                  <tbody>
+                    {debtors.map(c => (
+                      <tr key={c.id}>
+                        <td>
+                          <b>{c.name}</b>
+                          {c.phone && <div style={{ fontSize: 11, color: 'var(--muted)' }}>{c.phone}</div>}
+                        </td>
+                        <td className="money" style={{ color: 'var(--red)', fontWeight: 700 }}>{fmt(c.debt)}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            )}
+          </Card>
+
+          <Card
+            title="Sản phẩm sắp hết"
+            sub={`Tồn ≤ ${data.settings.lowStockThreshold || 5}`}
+            icon={AlertTriangle}
+            right={<button className="btn ghost sm" onClick={() => onNavigate('products')}>Xem kho</button>}
+          >
+            {!dash?.lowStockList?.length ? (
+              <EmptyState icon={<Boxes size={24} style={{ color: 'var(--green)' }} />} title="Tồn kho an toàn" />
+            ) : (
+              <div className="table-wrap">
+                <table>
+                  <thead><tr><th>Sản phẩm</th><th className="center">Tồn</th></tr></thead>
+                  <tbody>
+                    {dash.lowStockList.slice(0, 6).map(p => (
+                      <tr key={p.id}>
+                        <td><b>{p.name}</b></td>
+                        <td className="center" style={{ color: p.stock === 0 ? 'var(--red)' : 'var(--amber)', fontWeight: 700 }}>
+                          {num(p.stock)}
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            )}
+          </Card>
+        </div>
+      </>
+    );
+  }
 
   return (
     <>
