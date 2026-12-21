@@ -29,6 +29,7 @@ import {
   PanelLeftClose,
   PanelLeftOpen,
   Download,
+  Truck,
 } from 'lucide-react';
 import { api, getToken, setToken, setUnauthorizedHandler } from './api';
 import { ToastProvider } from './components/ui';
@@ -37,6 +38,7 @@ import POS from './pages/POS';
 import Invoices from './pages/Invoices';
 import Categories from './pages/Categories';
 import Products from './pages/Products';
+import ImportOrders from './pages/ImportOrders';
 import Customers from './pages/Customers';
 import Reports from './pages/Reports';
 import Settings from './pages/Settings';
@@ -85,6 +87,15 @@ const PAGES = [
     group: 'Danh mục & Kho',
     title: 'Quản lý sản phẩm',
     crumb: 'Kiểm soát giá vốn, giá sỉ, giá lẻ & tồn kho',
+    roles: ['admin', 'manager'],
+  },
+  {
+    key: 'import-orders',
+    label: 'Nhập hàng (Đơn nhập)',
+    icon: Truck,
+    group: 'Danh mục & Kho',
+    title: 'Nhập hàng (Đơn nhập)',
+    crumb: 'Tạo đơn nhập nhiều sản phẩm từ Nhà phân phối',
     roles: ['admin', 'manager'],
   },
   {
@@ -575,6 +586,9 @@ function Shell() {
                   isAdmin={isAdmin}
                   initialSearch={search}
                 />
+              )}
+              {current.key === 'import-orders' && (
+                <ImportOrders data={data} reload={reload} user={user} />
               )}
               {current.key === 'customers' && (
                 <Customers data={data} reload={reload} isAdmin={isAdmin} />

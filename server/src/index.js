@@ -514,6 +514,104 @@ app.post('/api/suppliers/:id/pay', (req, res) => {
   res.json({ ...sup, allocations });
 });
 
+/* ================= ĐƠN NHẬP HÀNG (nhiều SP từ 1 NPP) ================= */
+app.get('/api/import-orders', (req, res) => {
+  const d = db();
+  res.json([...(d.importOrders || [])].sort((a, b) => (b.date + b.id).localeCompare(a.date + a.id)));
+});
+
+app.post('/api/import-orders', (req, res) => {
+  const d = db();
+  const b = req.body || {};
+  if (!Array.isArray(b.items) || !b.items.length) {
+    return res.status(400).json({ error: 'Đơn nhập hàng phải có ít nhất 1 sản phẩm' });
+  }
+  const productMap = new Map(d.products.map(p => [p.id, p]));
+  const catMap = new Map(d.categories.map(c => [c.id, c]));
+  const sup = b.supplierId ? (d.suppliers || []).find(s => s.id === b.supplierId) || null : null;
+
+  const items = [];
+  let totalCost = 0;
+  for (const it of b.items) {
+    const p = productMap.get(it.productId);
+    if (!p) return res.status(400).json({ error: `Sản phẩm ${it.productId} không tồn tại` });
+    const qty = roundQty(it.qty);
+    if (qty <= 0) return res.status(400).json({ error: `Số lượng nhập của ${p.name} phải lớn hơn 0` });
+    const unitCost = it.unitCost !== undefined && it.unitCost !== '' ? Math.max(0, round(it.unitCost)) : round(p.cost);
+    const lineTotal = round(qty * unitCost);
+    const unit = String(it.unit || p.unit || catMap.get(p.cat)?.unit || 'cái').trim();
+    totalCost += lineTotal;
+    items.push({ productId: p.id, name: p.name, qty, unit, unitCost, lineTotal });
+  }
+  totalCost = round(totalCost);
+
+  const rawPaid = b.paidAmount !== undefined && b.paidAmount !== '' ? round(b.paidAmount) : totalCost;
+  const paidAmount = Math.min(totalCost, Math.max(0, rawPaid));
+  const debtAmount = round(totalCost - paidAmount);
+
+  if (debtAmount > 0 && !sup) {
+    return res.status(400).json({ error: 'Đơn nhập ghi nợ cần chọn Nhà phân phối (hoặc bấm "+ NPP mới")' });
+  }
+
+  const orderId = nextId('DN', d.importOrders || [], 1000);
+  const orderDate = b.date ? toIso(b.date) : new Date().toISOString().slice(0, 10);
+  const order = {
+    id: orderId,
+    supplierId: sup ? sup.id : '',
+    supplierName: sup ? sup.name : 'Tự nhập',
+    date: orderDate,
+    items,
+    totalCost,
+    paidAmount,
+    debtAmount,
+    status: computeInvoiceStatus(totalCost, paidAmount),
+    note: String(b.note || '').trim(),
+    createdBy: b.createdBy || 'Quản trị viên',
+  };
+
+  // Phân bổ tiền trả/nợ theo tỷ lệ cho từng dòng sổ kho để thống kê NPP theo sản phẩm chính xác
+  let remainPaid = paidAmount;
+  for (let i = 0; i < items.length; i++) {
+    const it = items[i];
+    const p = productMap.get(it.productId);
+    p.stock = roundQty((p.stock || 0) + it.qty);
+    if (it.unitCost > 0) p.cost = it.unitCost;
+    if (sup && !p.supplierId) p.supplierId = sup.id;
+
+    const linePaid = i === items.length - 1
+      ? remainPaid
+      : Math.min(remainPaid, totalCost > 0 ? round((it.lineTotal / totalCost) * paidAmount) : 0);
+    remainPaid = Math.max(0, round(remainPaid - linePaid));
+    const lineDebt = Math.max(0, round(it.lineTotal - linePaid));
+
+    d.stockMoves.push({
+      id: `NK-${Date.now()}-${it.productId}`,
+      orderId,
+      date: orderDate,
+      productId: it.productId,
+      productName: it.name,
+      type: 'import',
+      qty: it.qty,
+      unitCost: it.unitCost,
+      totalCost: it.lineTotal,
+      paidAmount: linePaid,
+      debtAmount: lineDebt,
+      supplierId: sup ? sup.id : '',
+      supplierName: sup ? sup.name : '',
+      note: order.note ? `${orderId}: ${order.note}` : `Đơn nhập ${orderId}`,
+    });
+  }
+
+  if (debtAmount > 0 && sup) {
+    sup.debt = round((sup.debt || 0) + debtAmount);
+  }
+
+  d.importOrders = d.importOrders || [];
+  d.importOrders.push(order);
+  save();
+  res.status(201).json(order);
+});
+
 /* ================= KHÁCH HÀNG ================= */
 app.get('/api/customers', (req, res) => {
   const d = db();

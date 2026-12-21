@@ -114,6 +114,11 @@ export const api = {
     list: (productId = '') => request('/stock-moves' + qs({ productId })),
   },
 
+  importOrders: {
+    list: () => request('/import-orders'),
+    create: body => request('/import-orders', { method: 'POST', body: JSON.stringify(body) }),
+  },
+
   suppliers: {
     list: () => request('/suppliers'),
     create: body => request('/suppliers', { method: 'POST', body: JSON.stringify(body) }),
