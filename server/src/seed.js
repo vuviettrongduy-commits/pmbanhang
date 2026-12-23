@@ -39,17 +39,17 @@ function wholesaleOf(price) {
 /** Cấu hình cửa hàng mặc định (dùng cho lần chạy đầu + bù khoá thiếu) */
 function defaultSettings() {
   return {
-    storeName: 'CỬA HÀNG ĐIỆN GIA DỤNG',
-    address: '123 Đường Lê Lợi, P. Bến Thành, Q.1, TP.HCM',
-    phone: '0987 654 321',
+    storeName: 'CỬA HÀNG KHIÊM LIỄU',
+    address: 'PHƯỜNG YÊN BÁI, TỈNH LAO CAI (KHU VỰC CẦU BÁCH LẪM)',
+    phone: '0329 410 557',
     footerNote: 'Cảm ơn Quý khách! Hẹn gặp lại!',
     lowStockThreshold: 5,
     currency: 'đ',
     // Thông tin chuyển khoản để sinh mã VietQR trên hóa đơn
-    bankId: 'MB',
-    bankName: 'MBBank (Ngân hàng Quân Đội)',
-    accountNo: '0987654321',
-    accountName: 'NGUYEN VAN ADMIN',
+    bankId: 'BIDV',
+    bankName: 'BIDV',
+    accountNo: '8809920825',
+    accountName: 'VŨ THỊ QUYNH',
     qrEnabled: true,
     // Mật khẩu mở khoá khu vực quản lý (đổi được trong tab Cài đặt)
     managerPassword: '123456',
