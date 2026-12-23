@@ -6,7 +6,7 @@
 import { useEffect, useState } from 'react';
 import { api } from '../api';
 import { vietQrUrl } from '../format';
-import { Card, QrImage, useToast } from '../components/ui';
+import { Card, QrImage, PasswordField, useToast } from '../components/ui';
 
 const BANKS = [
   { id: 'MB', name: 'MBBank (Quân Đội)' },
@@ -164,18 +164,18 @@ export default function Settings({ reload, user }) {
         <Card title="Đổi mật khẩu của tôi" sub={`Tài khoản: ${user?.username || ""} · ${user?.role === "admin" ? "Quản trị viên" : "Quản lý"}`} className="mb14">
           <div className="mb12">
             <label className="lbl">Mật khẩu hiện tại</label>
-            <input className="field" type="password" value={pw.current}
+            <PasswordField value={pw.current}
               onChange={e => setPw(p => ({ ...p, current: e.target.value }))} />
           </div>
           <div className="form-row mb12">
             <div>
               <label className="lbl">Mật khẩu mới</label>
-              <input className="field" type="password" value={pw.next}
+              <PasswordField value={pw.next}
                 onChange={e => setPw(p => ({ ...p, next: e.target.value }))} />
             </div>
             <div>
               <label className="lbl">Nhập lại mật khẩu mới</label>
-              <input className="field" type="password" value={pw.confirm}
+              <PasswordField value={pw.confirm}
                 onChange={e => setPw(p => ({ ...p, confirm: e.target.value }))} />
             </div>
           </div>

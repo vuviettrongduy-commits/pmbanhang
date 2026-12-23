@@ -3,7 +3,42 @@
    Chuẩn thiết kế SaaS hiện đại, tương thích hoàn toàn Dark / Light mode
    ========================================================================== */
 import { createContext, useCallback, useContext, useEffect, useState } from 'react';
-import { X, AlertCircle, CheckCircle2, Info, Inbox } from 'lucide-react';
+import { X, AlertCircle, CheckCircle2, Info, Inbox, Eye, EyeOff } from 'lucide-react';
+
+export function PasswordField({ style, className = 'field', ...props }) {
+  const [show, setShow] = useState(false);
+  return (
+    <div style={{ position: 'relative', display: 'flex', alignItems: 'center', width: '100%' }}>
+      <input
+        {...props}
+        className={className}
+        type={show ? 'text' : 'password'}
+        style={{ paddingRight: 36, ...style }}
+      />
+      <button
+        type="button"
+        onClick={() => setShow(s => !s)}
+        tabIndex={-1}
+        title={show ? 'Ẩn mật khẩu' : 'Xem mật khẩu'}
+        aria-label={show ? 'Ẩn mật khẩu' : 'Xem mật khẩu'}
+        style={{
+          position: 'absolute',
+          right: 8,
+          background: 'transparent',
+          border: 'none',
+          padding: 4,
+          display: 'inline-flex',
+          alignItems: 'center',
+          justifyContent: 'center',
+          color: 'var(--muted)',
+          cursor: 'pointer',
+        }}
+      >
+        {show ? <EyeOff size={16} /> : <Eye size={16} />}
+      </button>
+    </div>
+  );
+}
 
 export function Card({ title, sub, right, icon: Icon, children, className = '', bodyClass = '' }) {
   return (

@@ -5,14 +5,14 @@
 import { useEffect, useState } from 'react';
 import { api } from '../api';
 import { fmtDate } from '../format';
-import { Card, Badge, Modal, EmptyState, useToast } from '../components/ui';
+import { Card, Badge, Modal, EmptyState, PasswordField, useToast } from '../components/ui';
 
 const ROLE = {
   admin: { label: 'Quản trị viên', tone: 'red', desc: 'Toàn quyền: cài đặt, người dùng, xoá dữ liệu, sao lưu' },
   manager: { label: 'Quản lý', tone: 'blue', desc: 'Bán hàng, kho, khách hàng, báo cáo — không xoá, không vào cài đặt' },
 };
 
-const EMPTY = { username: '', name: '', role: 'manager', password: '', active: true };
+const EMPTY = { username: '', name: '', role: 'manager', password: '', confirmPassword: '', active: true };
 
 const LEVEL_TONE = { info: 'blue', warn: 'amber', danger: 'red' };
 const fmtTime = iso => {
@@ -67,7 +67,7 @@ export default function Users({ me }) {
 
   const openAdd = () => { setForm(EMPTY); setErr(''); setModal({ mode: 'add' }); };
   const openEdit = u => {
-    setForm({ username: u.username, name: u.name, role: u.role, password: '', active: u.active });
+    setForm({ username: u.username, name: u.name, role: u.role, password: '', confirmPassword: '', active: u.active });
     setErr('');
     setModal({ mode: 'edit', id: u.id });
   };
@@ -77,6 +77,10 @@ export default function Users({ me }) {
     if (modal.mode === 'add') {
       if (!form.username.trim()) { setErr('Nhập tên đăng nhập'); return; }
       if (form.password.length < 6) { setErr('Mật khẩu phải có ít nhất 6 ký tự'); return; }
+    }
+    if (form.password) {
+      if (form.password.length < 6) { setErr('Mật khẩu mới phải có ít nhất 6 ký tự'); return; }
+      if (form.password !== form.confirmPassword) { setErr('Mật khẩu nhập lại không khớp'); return; }
     }
     try {
       if (modal.mode === 'add') {
@@ -306,21 +310,29 @@ export default function Users({ me }) {
             </div>
           </div>
 
+          <div className="mb12">
+            <label className="lbl">Vai trò *</label>
+            <select className="field" value={form.role}
+              onChange={e => setForm(f => ({ ...f, role: e.target.value }))}>
+              <option value="manager">Quản lý</option>
+              <option value="admin">Quản trị viên</option>
+            </select>
+          </div>
+
           <div className="form-row mb12">
-            <div>
-              <label className="lbl">Vai trò *</label>
-              <select className="field" value={form.role}
-                onChange={e => setForm(f => ({ ...f, role: e.target.value }))}>
-                <option value="manager">Quản lý</option>
-                <option value="admin">Quản trị viên</option>
-              </select>
-            </div>
             <div>
               <label className="lbl">
                 {modal.mode === 'add' ? 'Mật khẩu *' : 'Mật khẩu mới (bỏ trống nếu giữ nguyên)'}
               </label>
-              <input className="field" type="password" value={form.password}
-                onChange={e => setForm(f => ({ ...f, password: e.target.value }))} />
+              <PasswordField value={form.password}
+                onChange={e => setForm(f => ({ ...f, password: e.target.value }))}
+                placeholder="Tối thiểu 6 ký tự" />
+            </div>
+            <div>
+              <label className="lbl">Nhập lại mật khẩu {modal.mode === 'add' ? '*' : ''}</label>
+              <PasswordField value={form.confirmPassword || ''}
+                onChange={e => setForm(f => ({ ...f, confirmPassword: e.target.value }))}
+                placeholder="Xác nhận lại mật khẩu" />
             </div>
           </div>
 

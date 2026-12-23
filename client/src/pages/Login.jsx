@@ -5,6 +5,7 @@
 import { useState } from 'react';
 import { Store, User, Lock, ArrowRight, ShieldCheck, AlertCircle } from 'lucide-react';
 import { api, setToken } from '../api';
+import { PasswordField } from '../components/ui';
 
 export default function Login({ onSuccess, notice = '' }) {
   const [form, setForm] = useState({ username: 'admin', password: '' });
@@ -130,12 +131,10 @@ export default function Login({ onSuccess, notice = '' }) {
           <div style={{ position: 'relative', display: 'flex', alignItems: 'center' }}>
             <Lock
               size={16}
-              style={{ position: 'absolute', left: 12, color: 'var(--muted)', pointerEvents: 'none' }}
+              style={{ position: 'absolute', left: 12, color: 'var(--muted)', pointerEvents: 'none', zIndex: 1 }}
             />
-            <input
-              className="field"
+            <PasswordField
               style={{ paddingLeft: 38 }}
-              type="password"
               value={form.password}
               onChange={e => set('password', e.target.value)}
               placeholder="Nhập mật khẩu"
