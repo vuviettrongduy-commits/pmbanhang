@@ -72,6 +72,7 @@ function normalizeData(raw) {
   raw.suppliers = raw.suppliers || [];
   raw.supplierPayments = raw.supplierPayments || [];
   raw.importOrders = raw.importOrders || [];
+  raw.auditLogs = raw.auditLogs || [];
   raw.users = raw.users && raw.users.length ? raw.users : defaultUsers();
   raw.sessions = raw.sessions || [];
   return raw;

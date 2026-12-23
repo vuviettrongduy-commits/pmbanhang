@@ -16,8 +16,49 @@ const PORT = process.env.PORT || 4000;
 // Cổng thực tế đang chạy (có thể bị đổi nếu 4000 đang bận) — dùng cho /api/lan-info
 let activePort = Number(PORT) || 4000;
 
+app.disable('x-powered-by');
+app.set('trust proxy', 1);
+
+/** Lấy IP thực của client (hỗ trợ Cloudflare & Render reverse proxy) */
+function clientIp(req) {
+  const cf = req.headers['cf-connecting-ip'];
+  if (cf) return String(cf).split(',')[0].trim();
+  const xff = req.headers['x-forwarded-for'];
+  if (xff) return String(xff).split(',')[0].trim();
+  return String(req.ip || '').replace(/^::ffff:/, '');
+}
+
+/** HTTP Security Headers cho toàn bộ response */
+app.use((req, res, next) => {
+  res.setHeader('X-Content-Type-Options', 'nosniff');
+  res.setHeader('X-Frame-Options', 'SAMEORIGIN');
+  res.setHeader('Referrer-Policy', 'strict-origin-when-cross-origin');
+  res.setHeader('Permissions-Policy', 'camera=(), microphone=(), geolocation=()');
+  if (req.secure) {
+    res.setHeader('Strict-Transport-Security', 'max-age=31536000; includeSubDomains');
+  }
+  next();
+});
+
 app.use(cors());
 app.use(express.json({ limit: '5mb' }));
+
+/** Rate limit chung cho /api (tối đa 150 request/phút mỗi IP) để chống spam/DDoS nhẹ */
+const apiHits = new Map();
+app.use('/api', (req, res, next) => {
+  const ip = clientIp(req) || 'local';
+  const now = Date.now();
+  const rec = apiHits.get(ip);
+  if (!rec || now - rec.start > 60_000) {
+    apiHits.set(ip, { count: 1, start: now });
+  } else {
+    rec.count += 1;
+    if (rec.count > 150) {
+      return res.status(429).json({ error: 'Gửi quá nhiều yêu cầu, vui lòng thử lại sau 1 phút' });
+    }
+  }
+  next();
+});
 
 // Mọi API đều phải đăng nhập, trừ API đăng nhập
 app.use('/api', (req, res, next) => {
@@ -29,6 +70,48 @@ app.use('/api', (req, res, next) => {
 /* ================= TIỆN ÍCH ================= */
 const round = n => Math.round(Number(n) || 0);
 const roundQty = n => Math.round((Number(n) || 0) * 1000) / 1000;
+
+/** Mã hóa mật khẩu bằng scrypt + salt ngẫu nhiên 16 byte */
+function hashPassword(plain) {
+  const salt = crypto.randomBytes(16).toString('hex');
+  const hash = crypto.scryptSync(String(plain), salt, 64).toString('hex');
+  return `scrypt$${salt}$${hash}`;
+}
+
+/** Kiểm tra mật khẩu (hỗ trợ cả mật khẩu đã băm scrypt$ và mật khẩu cũ để tự nâng cấp) */
+function verifyPassword(plain, stored) {
+  const s = String(stored || '');
+  if (!s.startsWith('scrypt$')) {
+    return String(plain) === s;
+  }
+  const parts = s.split('$');
+  if (parts.length !== 3) return false;
+  const [, salt, hex] = parts;
+  const derived = crypto.scryptSync(String(plain), salt, 64);
+  const target = Buffer.from(hex, 'hex');
+  return derived.length === target.length && crypto.timingSafeEqual(derived, target);
+}
+
+/** Ghi nhật ký bảo mật (giữ tối đa 500 bản ghi gần nhất) */
+function logAudit(req, action, detail = '', level = 'info', explicitUser = null) {
+  try {
+    const d = db();
+    d.auditLogs = d.auditLogs || [];
+    const u = explicitUser || req.user || null;
+    d.auditLogs.unshift({
+      id: `LOG-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+      time: new Date().toISOString(),
+      userId: u ? u.id : '',
+      username: u ? u.username : String((req.body || {}).username || ''),
+      userName: u ? u.name : 'Khách',
+      ip: clientIp(req),
+      action,
+      detail,
+      level,
+    });
+    if (d.auditLogs.length > 500) d.auditLogs.length = 500;
+  } catch { /* bỏ qua */ }
+}
 
 /** Lọc hóa đơn theo khoảng ngày ISO + bỏ hóa đơn đã huỷ */
 function filterInvoices(list, from, to, includeCancel = false) {
@@ -300,7 +383,9 @@ app.put('/api/products/:id', (req, res) => {
 
 app.delete('/api/products/:id', (req, res) => {
   const d = db();
-  d.products = d.products.filter(p => p.id !== req.params.id);
+  const p = d.products.find(x => x.id === req.params.id);
+  d.products = d.products.filter(x => x.id !== req.params.id);
+  logAudit(req, 'PRODUCT_DELETE', `Xoá sản phẩm ${p ? `${p.id} (${p.name})` : req.params.id}`, 'warn');
   save();
   res.json({ ok: true });
 });
@@ -925,6 +1010,7 @@ app.patch('/api/invoices/:id/cancel', (req, res) => {
     if (c) c.debt = Math.max(0, round(c.debt - debt));
   }
   inv.status = 'cancel';
+  logAudit(req, 'INVOICE_CANCEL', `Huỷ hóa đơn ${inv.id} (${inv.customer}, ${inv.total}đ)`, 'warn');
   save();
   res.json(inv);
 });
@@ -981,6 +1067,7 @@ function currentUser(req) {
   if (!s) return null;
   const u = d.users.find(x => x.id === s.userId);
   if (!u || u.active === false) return null;
+  s.lastSeen = new Date().toISOString();
   return u;
 }
 
@@ -1028,9 +1115,11 @@ function noteLoginFail(ip) {
 }
 
 app.post('/api/auth/login', (req, res) => {
-  const ip = (req.headers['cf-connecting-ip'] || req.ip || '').toString();
+  const ip = clientIp(req);
   const wait = loginBlocked(ip);
   if (wait) {
+    logAudit(req, 'LOGIN_BLOCKED', `IP bị tạm khoá do thử sai nhiều lần (${Math.ceil(wait / 60)}p)`, 'danger');
+    save();
     return res.status(429).json({ error: `Sai quá nhiều lần. Thử lại sau ${Math.ceil(wait / 60)} phút.` });
   }
 
@@ -1038,20 +1127,39 @@ app.post('/api/auth/login', (req, res) => {
   const d = db();
   const u = d.users.find(x => String(x.username).toLowerCase() === String(username).trim().toLowerCase());
 
-  if (!u || String(u.password) !== String(password)) {
+  if (!u || !verifyPassword(password, u.password)) {
     noteLoginFail(ip);
+    logAudit(req, 'LOGIN_FAIL', `Đăng nhập thất bại tài khoản "${String(username).trim()}"`, 'warn');
+    save();
     return res.status(401).json({ error: 'Tên đăng nhập hoặc mật khẩu không đúng' });
   }
   if (u.active === false) {
+    logAudit(req, 'LOGIN_FAIL', `Tài khoản "${u.username}" đang bị khoá`, 'warn', u);
+    save();
     return res.status(403).json({ error: 'Tài khoản đã bị khoá' });
   }
   loginFails.delete(ip);   // đăng nhập đúng thì xoá bộ đếm
+
+  // Tự động nâng cấp mật khẩu cũ (plain-text) sang scrypt$ + salt ngay khi đăng nhập
+  if (!String(u.password || '').startsWith('scrypt$')) {
+    u.password = hashPassword(password);
+  }
 
   const token = crypto.randomUUID();
   // Dọn phiên cũ hơn 30 ngày cho gọn
   const cutoff = Date.now() - 30 * 24 * 3600 * 1000;
   d.sessions = d.sessions.filter(s => new Date(s.createdAt).getTime() > cutoff);
-  d.sessions.push({ token, userId: u.id, createdAt: new Date().toISOString() });
+  const nowIso = new Date().toISOString();
+  d.sessions.push({
+    id: token.slice(0, 8),
+    token,
+    userId: u.id,
+    ip,
+    userAgent: String(req.headers['user-agent'] || '').slice(0, 120),
+    createdAt: nowIso,
+    lastSeen: nowIso,
+  });
+  logAudit(req, 'LOGIN_OK', `Đăng nhập thành công (${u.role})`, 'info', u);
   save();
 
   res.json({ token, user: safeUser(u) });
@@ -1066,6 +1174,69 @@ app.post('/api/auth/logout', (req, res) => {
 });
 
 app.get('/api/auth/me', (req, res) => res.json(safeUser(req.user)));
+
+/** Danh sách phiên đăng nhập đang hoạt động (admin xem tất cả, manager chỉ xem của mình) */
+app.get('/api/auth/sessions', (req, res) => {
+  const d = db();
+  const curToken = String(req.headers.authorization || '').replace(/^Bearer\s+/i, '');
+  const userMap = new Map(d.users.map(u => [u.id, u]));
+  const list = d.sessions
+    .filter(s => req.user.role === 'admin' || s.userId === req.user.id)
+    .map(s => {
+      const u = userMap.get(s.userId);
+      return {
+        id: s.id || s.token.slice(0, 8),
+        userId: s.userId,
+        username: u?.username || '—',
+        userName: u?.name || '—',
+        role: u?.role || 'manager',
+        ip: s.ip || '—',
+        userAgent: s.userAgent || 'Trình duyệt',
+        createdAt: s.createdAt,
+        lastSeen: s.lastSeen || s.createdAt,
+        isCurrent: s.token === curToken,
+      };
+    })
+    .sort((a, b) => String(b.lastSeen).localeCompare(String(a.lastSeen)));
+  res.json(list);
+});
+
+/** Thu hồi 1 phiên đăng nhập cụ thể */
+app.delete('/api/auth/sessions/:id', (req, res) => {
+  const d = db();
+  const target = d.sessions.find(s => (s.id || s.token.slice(0, 8)) === req.params.id);
+  if (!target) return res.status(404).json({ error: 'Không tìm thấy phiên đăng nhập' });
+  if (req.user.role !== 'admin' && target.userId !== req.user.id) {
+    return res.status(403).json({ error: 'Không có quyền thu hồi phiên của người khác' });
+  }
+  d.sessions = d.sessions.filter(s => s.token !== target.token);
+  logAudit(req, 'REVOKE_SESSION', `Thu hồi phiên ${req.params.id}`, 'warn');
+  save();
+  res.json({ ok: true });
+});
+
+/** Đăng xuất khỏi tất cả các thiết bị khác (giữ lại thiết bị hiện tại) */
+app.post('/api/auth/logout-all', (req, res) => {
+  const d = db();
+  const curToken = String(req.headers.authorization || '').replace(/^Bearer\s+/i, '');
+  const allUsers = req.user.role === 'admin' && Boolean((req.body || {}).allUsers);
+  const before = d.sessions.length;
+  d.sessions = d.sessions.filter(s => {
+    if (s.token === curToken) return true;
+    if (allUsers) return false;
+    return s.userId !== req.user.id;
+  });
+  const removed = before - d.sessions.length;
+  logAudit(req, 'LOGOUT_ALL', `Đăng xuất ${removed} thiết bị khác${allUsers ? ' (toàn hệ thống)' : ''}`, 'warn');
+  save();
+  res.json({ ok: true, removed });
+});
+
+/** Nhật ký bảo mật (chỉ admin) */
+app.get('/api/audit-logs', adminOnly, (req, res) => {
+  const d = db();
+  res.json((d.auditLogs || []).slice(0, 200));
+});
 
 /* ================= NGƯỜI DÙNG (chỉ admin) ================= */
 app.get('/api/users', adminOnly, (req, res) => {
@@ -1082,19 +1253,20 @@ app.post('/api/users', adminOnly, (req, res) => {
   if (d.users.some(u => u.username.toLowerCase() === username)) {
     return res.status(400).json({ error: 'Tên đăng nhập đã tồn tại' });
   }
-  if (String(b.password || '').length < 4) {
-    return res.status(400).json({ error: 'Mật khẩu phải có ít nhất 4 ký tự' });
+  if (String(b.password || '').length < 6) {
+    return res.status(400).json({ error: 'Mật khẩu mới phải có ít nhất 6 ký tự' });
   }
   const u = {
     id: nextId('USR', d.users),
     username,
     name: String(b.name || username).trim(),
     role: b.role === 'admin' ? 'admin' : 'manager',
-    password: String(b.password),
+    password: hashPassword(b.password),
     active: true,
     createdAt: new Date().toISOString().slice(0, 10),
   };
   d.users.push(u);
+  logAudit(req, 'USER_CREATE', `Tạo tài khoản ${u.username} (${u.role})`, 'info');
   save();
   res.status(201).json(safeUser(u));
 });
@@ -1119,13 +1291,16 @@ app.put('/api/users/:id', adminOnly, (req, res) => {
       return res.status(400).json({ error: 'Không thể tự khoá tài khoản của mình' });
     }
     u.active = !!b.active;
+    if (!u.active) d.sessions = d.sessions.filter(s => s.userId !== u.id);
   }
   if (b.password) {
-    if (String(b.password).length < 4) {
-      return res.status(400).json({ error: 'Mật khẩu phải có ít nhất 4 ký tự' });
+    if (String(b.password).length < 6) {
+      return res.status(400).json({ error: 'Mật khẩu phải có ít nhất 6 ký tự' });
     }
-    u.password = String(b.password);
+    u.password = hashPassword(b.password);
+    d.sessions = d.sessions.filter(s => s.userId !== u.id);
   }
+  logAudit(req, 'USER_UPDATE', `Cập nhật tài khoản ${u.username}`, 'warn');
   save();
   res.json(safeUser(u));
 });
@@ -1140,6 +1315,7 @@ app.delete('/api/users/:id', adminOnly, (req, res) => {
   }
   d.users = d.users.filter(x => x.id !== u.id);
   d.sessions = d.sessions.filter(s => s.userId !== u.id);
+  logAudit(req, 'USER_DELETE', `Xoá tài khoản ${u.username}`, 'danger');
   save();
   res.json({ ok: true });
 });
@@ -1149,13 +1325,16 @@ app.put('/api/users/me/password', (req, res) => {
   const d = db();
   const u = d.users.find(x => x.id === req.user.id);
   const { current = '', next = '' } = req.body || {};
-  if (String(u.password) !== String(current)) {
+  if (!verifyPassword(current, u.password)) {
     return res.status(400).json({ error: 'Mật khẩu hiện tại không đúng' });
   }
-  if (String(next).length < 4) {
-    return res.status(400).json({ error: 'Mật khẩu mới phải có ít nhất 4 ký tự' });
+  if (String(next).length < 6) {
+    return res.status(400).json({ error: 'Mật khẩu mới phải có ít nhất 6 ký tự' });
   }
-  u.password = String(next);
+  u.password = hashPassword(next);
+  const curToken = String(req.headers.authorization || '').replace(/^Bearer\s+/i, '');
+  d.sessions = d.sessions.filter(s => s.userId !== u.id || s.token === curToken);
+  logAudit(req, 'CHANGE_PASSWORD', `Đổi mật khẩu tài khoản ${u.username}`, 'warn');
   save();
   res.json({ ok: true });
 });

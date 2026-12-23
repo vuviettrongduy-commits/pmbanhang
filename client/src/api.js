@@ -59,6 +59,14 @@ export const api = {
       request('/auth/login', { method: 'POST', body: JSON.stringify({ username, password }) }),
     logout: () => request('/auth/logout', { method: 'POST' }),
     me: () => request('/auth/me'),
+    sessions: () => request('/auth/sessions'),
+    revokeSession: id => request(`/auth/sessions/${id}`, { method: 'DELETE' }),
+    logoutAll: (allUsers = false) =>
+      request('/auth/logout-all', { method: 'POST', body: JSON.stringify({ allUsers }) }),
+  },
+
+  auditLogs: {
+    list: () => request('/audit-logs'),
   },
 
   users: {

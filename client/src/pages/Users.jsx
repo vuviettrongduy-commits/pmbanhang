@@ -14,9 +14,19 @@ const ROLE = {
 
 const EMPTY = { username: '', name: '', role: 'manager', password: '', active: true };
 
+const LEVEL_TONE = { info: 'blue', warn: 'amber', danger: 'red' };
+const fmtTime = iso => {
+  if (!iso) return '—';
+  const d = new Date(iso);
+  return isNaN(d) ? iso : d.toLocaleString('vi-VN', { hour12: false });
+};
+
 export default function Users({ me }) {
   const toast = useToast();
+  const [tab, setTab] = useState('users'); // 'users' | 'sessions' | 'logs'
   const [list, setList] = useState([]);
+  const [sessions, setSessions] = useState([]);
+  const [logs, setLogs] = useState([]);
   const [loading, setLoading] = useState(true);
   const [modal, setModal] = useState(null);   // { mode, id }
   const [form, setForm] = useState(EMPTY);
@@ -24,11 +34,36 @@ export default function Users({ me }) {
 
   const load = async () => {
     setLoading(true);
-    try { setList(await api.users.list()); }
-    catch (e) { toast(e.message); }
+    try {
+      const [uList, sList, lList] = await Promise.all([
+        api.users.list(),
+        api.auth.sessions(),
+        api.auditLogs.list(),
+      ]);
+      setList(uList);
+      setSessions(sList);
+      setLogs(lList);
+    } catch (e) { toast(e.message); }
     finally { setLoading(false); }
   };
   useEffect(() => { load(); }, []);
+
+  const revokeSession = async s => {
+    try {
+      await api.auth.revokeSession(s.id);
+      toast(`Đã thu hồi phiên ${s.id}`);
+      load();
+    } catch (e) { toast(e.message); }
+  };
+
+  const logoutAllOthers = async () => {
+    if (!window.confirm('Đăng xuất toàn bộ các thiết bị khác (trừ thiết bị hiện tại)?')) return;
+    try {
+      const res = await api.auth.logoutAll(true);
+      toast(`Đã đăng xuất ${res.removed || 0} thiết bị khác`);
+      load();
+    } catch (e) { toast(e.message); }
+  };
 
   const openAdd = () => { setForm(EMPTY); setErr(''); setModal({ mode: 'add' }); };
   const openEdit = u => {
@@ -41,7 +76,7 @@ export default function Users({ me }) {
     setErr('');
     if (modal.mode === 'add') {
       if (!form.username.trim()) { setErr('Nhập tên đăng nhập'); return; }
-      if (form.password.length < 4) { setErr('Mật khẩu phải có ít nhất 4 ký tự'); return; }
+      if (form.password.length < 6) { setErr('Mật khẩu phải có ít nhất 6 ký tự'); return; }
     }
     try {
       if (modal.mode === 'add') {
@@ -96,11 +131,24 @@ export default function Users({ me }) {
         </div>
       </div>
 
-      <Card
-        title="Tài khoản &amp; phân quyền"
-        sub="Mật khẩu lưu trong hệ thống, đổi được khi sửa tài khoản"
-        right={<button className="btn" onClick={openAdd}>＋ Thêm tài khoản</button>}
-      >
+      <div className="tabs mb14">
+        <button className={tab === 'users' ? 'active' : ''} onClick={() => setTab('users')}>
+          Tài khoản ({list.length})
+        </button>
+        <button className={tab === 'sessions' ? 'active' : ''} onClick={() => setTab('sessions')}>
+          Phiên đăng nhập ({sessions.length})
+        </button>
+        <button className={tab === 'logs' ? 'active' : ''} onClick={() => setTab('logs')}>
+          Nhật ký bảo mật ({logs.length})
+        </button>
+      </div>
+
+      {tab === 'users' && (
+        <Card
+          title="Tài khoản &amp; phân quyền"
+          sub="Mật khẩu được mã hóa scrypt + salt ngẫu nhiên"
+          right={<button className="btn" onClick={openAdd}>＋ Thêm tài khoản</button>}
+        >
         {loading ? (
           <div style={{ padding: 30, textAlign: 'center', color: 'var(--muted)' }}>Đang tải…</div>
         ) : !list.length ? (
@@ -150,6 +198,86 @@ export default function Users({ me }) {
           <b>Quản lý</b>: {ROLE.manager.desc}.
         </div>
       </Card>
+      )}
+
+      {tab === 'sessions' && (
+        <Card
+          title="Phiên đăng nhập &amp; thiết bị"
+          sub={`${sessions.length} phiên đang hoạt động`}
+          right={
+            <button className="btn ghost sm" onClick={logoutAllOthers} disabled={sessions.length <= 1}>
+              Đăng xuất mọi thiết bị khác
+            </button>
+          }
+        >
+          {!sessions.length ? (
+            <EmptyState icon="🔐" title="Không có phiên đăng nhập" />
+          ) : (
+            <div className="table-wrap">
+              <table>
+                <thead>
+                  <tr>
+                    <th>Tài khoản</th><th>Vai trò</th><th>Địa chỉ IP</th>
+                    <th>Thiết bị / Trình duyệt</th><th>Hoạt động cuối</th><th className="center">Thao tác</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {sessions.map(s => (
+                    <tr key={s.id}>
+                      <td>
+                        <b>{s.userName}</b> <span style={{ color: 'var(--muted)', fontSize: 12 }}>({s.username})</span>
+                        {s.isCurrent && <> <Badge tone="green">Thiết bị này</Badge></>}
+                      </td>
+                      <td><Badge tone={ROLE[s.role]?.tone || 'gray'}>{ROLE[s.role]?.label || s.role}</Badge></td>
+                      <td style={{ fontFamily: 'monospace', fontSize: 12 }}>{s.ip}</td>
+                      <td style={{ fontSize: 11.5, color: 'var(--muted)', maxWidth: 260, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }} title={s.userAgent}>
+                        {s.userAgent}
+                      </td>
+                      <td style={{ fontSize: 12 }}>{fmtTime(s.lastSeen)}</td>
+                      <td className="center">
+                        {s.isCurrent ? '—' : (
+                          <button className="btn ghost sm" onClick={() => revokeSession(s)}>Thu hồi</button>
+                        )}
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )}
+        </Card>
+      )}
+
+      {tab === 'logs' && (
+        <Card
+          title="Nhật ký bảo mật (Audit Log)"
+          sub="Ghi lại đăng nhập, đổi mật khẩu, xoá dữ liệu và thu hồi phiên"
+          right={<button className="btn ghost sm" onClick={load}>Làm mới</button>}
+        >
+          {!logs.length ? (
+            <EmptyState icon="🛡" title="Chưa có nhật ký bảo mật" />
+          ) : (
+            <div className="table-wrap" style={{ maxHeight: 500, overflowY: 'auto' }}>
+              <table>
+                <thead>
+                  <tr><th>Thời gian</th><th>Tài khoản</th><th>IP</th><th>Hành động</th><th>Chi tiết</th></tr>
+                </thead>
+                <tbody>
+                  {logs.map(l => (
+                    <tr key={l.id}>
+                      <td style={{ fontSize: 12, whiteSpace: 'nowrap' }}>{fmtTime(l.time)}</td>
+                      <td><b>{l.userName || l.username || '—'}</b></td>
+                      <td style={{ fontFamily: 'monospace', fontSize: 12 }}>{l.ip || '—'}</td>
+                      <td><Badge tone={LEVEL_TONE[l.level] || 'blue'}>{l.action}</Badge></td>
+                      <td style={{ fontSize: 12.5 }}>{l.detail}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )}
+        </Card>
+      )}
 
       {modal && (
         <Modal
