@@ -60,10 +60,28 @@ app.use('/api', (req, res, next) => {
   next();
 });
 
-// Mọi API đều phải đăng nhập, trừ API đăng nhập
+// Mọi API đều phải đăng nhập, trừ API đăng nhập & kiểm tra bảo trì
 app.use('/api', (req, res, next) => {
-  if (req.path === '/auth/login') return next();
-  return auth(req, res, next);
+  if (req.path === '/auth/login' || req.path === '/maintenance') return next();
+  return auth(req, res, () => {
+    const st = db().settings || {};
+    if (st.maintenanceMode && req.user?.role !== 'admin' && !['/auth/logout', '/auth/me'].includes(req.path)) {
+      return res.status(503).json({
+        error: st.maintenanceMessage || 'Hệ thống đang bảo trì, vui lòng quay lại sau.',
+        maintenance: true,
+      });
+    }
+    return next();
+  });
+});
+
+/** Trạng thái bảo trì hệ thống (public để màn hình đăng nhập và polling kiểm tra được) */
+app.get('/api/maintenance', (req, res) => {
+  const st = db().settings || {};
+  res.json({
+    maintenanceMode: Boolean(st.maintenanceMode),
+    message: st.maintenanceMessage || 'Hệ thống đang bảo trì & cập nhật dữ liệu, vui lòng quay lại sau ít phút.',
+  });
 });
 
 
@@ -1343,6 +1361,7 @@ app.put('/api/users/me/password', (req, res) => {
 const SETTING_FIELDS = [
   'storeName', 'address', 'phone', 'footerNote', 'lowStockThreshold', 'currency',
   'bankId', 'bankName', 'accountNo', 'accountName', 'qrEnabled',
+  'maintenanceMode', 'maintenanceMessage',
 ];
 
 /** Trả cấu hình cho client (không bao giờ trả mật khẩu) */
@@ -1378,9 +1397,19 @@ app.get('/api/lan-info', (req, res) => {
 app.put('/api/settings', adminOnly, (req, res) => {
   const d = db();
   const body = req.body || {};
+  const prevMaint = Boolean(d.settings.maintenanceMode);
   SETTING_FIELDS.forEach(k => { if (body[k] !== undefined) d.settings[k] = body[k]; });
   if (d.settings.lowStockThreshold !== undefined) {
     d.settings.lowStockThreshold = Math.max(0, Number(d.settings.lowStockThreshold) || 0);
+  }
+  d.settings.maintenanceMode = Boolean(d.settings.maintenanceMode);
+  if (body.maintenanceMode !== undefined && Boolean(body.maintenanceMode) !== prevMaint) {
+    logAudit(
+      req,
+      d.settings.maintenanceMode ? 'MAINTENANCE_ON' : 'MAINTENANCE_OFF',
+      d.settings.maintenanceMode ? `Bật bảo trì: ${d.settings.maintenanceMessage || ''}` : 'Tắt chế độ bảo trì',
+      'warn',
+    );
   }
   save();
   res.json(publicSettings());

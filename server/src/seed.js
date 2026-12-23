@@ -53,6 +53,8 @@ function defaultSettings() {
     qrEnabled: true,
     // Mật khẩu mở khoá khu vực quản lý (đổi được trong tab Cài đặt)
     managerPassword: '123456',
+    maintenanceMode: false,
+    maintenanceMessage: 'Hệ thống đang bảo trì & cập nhật dữ liệu, vui lòng quay lại sau ít phút.',
   };
 }
 

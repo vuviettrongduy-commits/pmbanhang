@@ -183,6 +183,47 @@ export default function Settings({ reload, user }) {
           <button className="btn" onClick={changePassword}>Đổi mật khẩu</button>
         </Card>
 
+        <Card
+          title="Bảo trì &amp; cập nhật hệ thống"
+          sub="Thông báo và tạm khoá các tài khoản Quản lý trong lúc Admin cập nhật"
+        >
+          <label style={{ display: 'flex', alignItems: 'center', gap: 10, fontSize: 13.5, fontWeight: 600, marginBottom: 12, cursor: 'pointer' }}>
+            <input
+              type="checkbox"
+              checked={Boolean(form.maintenanceMode)}
+              onChange={e => set('maintenanceMode', e.target.checked)}
+            />
+            <span>Bật chế độ bảo trì hệ thống</span>
+          </label>
+          <div className="mb12">
+            <label className="lbl">Thông báo hiển thị cho các tài khoản khác</label>
+            <input
+              className="field"
+              value={form.maintenanceMessage || ''}
+              onChange={e => set('maintenanceMessage', e.target.value)}
+              placeholder="VD: Hệ thống đang cập nhật dữ liệu, vui lòng quay lại sau 5 phút."
+            />
+          </div>
+          <button
+            className={`btn ${form.maintenanceMode ? 'red' : ''}`}
+            onClick={async () => {
+              try {
+                await api.settings.update({
+                  maintenanceMode: Boolean(form.maintenanceMode),
+                  maintenanceMessage: form.maintenanceMessage || '',
+                });
+                toast(form.maintenanceMode ? 'Đã bật chế độ bảo trì hệ thống' : 'Đã tắt chế độ bảo trì');
+                await reload();
+              } catch (e) { toast(e.message); }
+            }}
+          >
+            {form.maintenanceMode ? 'Lưu & Bật bảo trì' : 'Lưu trạng thái bảo trì'}
+          </button>
+          <div className="hint" style={{ marginTop: 10 }}>
+            Khi bật, chỉ <b>Quản trị viên (Admin)</b> sử dụng bình thường; các tài khoản Quản lý sẽ thấy màn hình thông báo đang bảo trì.
+          </div>
+        </Card>
+
         <Card title="Sao lưu &amp; phục hồi dữ liệu" sub="Toàn bộ sản phẩm, hóa đơn, khách hàng trong 1 file JSON">
           <div style={{ display: 'flex', gap: 9, flexWrap: 'wrap' }}>
             <button className="btn ghost" onClick={async () => { await api.backup.download(); toast('Đã tải file sao lưu'); }}>

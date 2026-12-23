@@ -83,6 +83,10 @@ export const api = {
     update: body => request('/settings', { method: 'PUT', body: JSON.stringify(body) }),
   },
 
+  maintenance: {
+    status: () => request('/maintenance'),
+  },
+
   // Địa chỉ LAN để mở app trên điện thoại cùng WiFi
   lanInfo: () => request('/lan-info'),
 

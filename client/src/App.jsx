@@ -162,6 +162,7 @@ function Shell() {
   const [menuOpen, setMenuOpen] = useState(false);   // drawer menu tren mobile
   const [notice, setNotice] = useState('');          // thong bao o man hinh dang nhap
   const [installPrompt, setInstallPrompt] = useState(null);
+  const [maintenance, setMaintenance] = useState({ maintenanceMode: false, message: '' });
   const [iosHintDismissed, setIosHintDismissed] = useState(
     () => localStorage.getItem('pmbanhang_ios_pwa_dismissed') === '1'
   );
@@ -204,6 +205,16 @@ function Shell() {
   }, []);
 
   /* Nạp dữ liệu nền từ API */
+  const checkMaintenance = useCallback(async () => {
+    try {
+      const m = await api.maintenance.status();
+      setMaintenance(m);
+      return m;
+    } catch {
+      return null;
+    }
+  }, []);
+
   const reload = useCallback(async () => {
     if (!getToken()) {
       setLoading(false);
@@ -211,16 +222,26 @@ function Shell() {
     }
     setRefreshing(true);
     try {
+      const m = await checkMaintenance();
       const d = await api.bootstrap();
       setData(d);
       setError('');
+      if (m) setMaintenance(m);
     } catch (e) {
+      await checkMaintenance();
       setError(e.message);
     } finally {
       setLoading(false);
       setRefreshing(false);
     }
-  }, []);
+  }, [checkMaintenance]);
+
+  useEffect(() => {
+    if (!user) return undefined;
+    checkMaintenance();
+    const timer = setInterval(checkMaintenance, 15000);
+    return () => clearInterval(timer);
+  }, [user, checkMaintenance]);
 
   /* Kiểm tra lại token khi mở app */
   useEffect(() => {
@@ -277,6 +298,60 @@ function Shell() {
 
   const isAdmin = user.role === 'admin';
   const allowed = PAGES.filter(p => p.roles.includes(user.role));
+
+  /* Nếu đang bật bảo trì và không phải Admin -> khóa màn hình, hiện thông báo bảo trì */
+  if (maintenance.maintenanceMode && !isAdmin) {
+    return (
+      <div
+        style={{
+          minHeight: '100vh',
+          display: 'grid',
+          placeItems: 'center',
+          padding: 20,
+          background: 'var(--bg)',
+        }}
+      >
+        <div className="card" style={{ maxWidth: 440, width: '100%', padding: 28, textAlign: 'center' }}>
+          <div
+            style={{
+              width: 56,
+              height: 56,
+              borderRadius: 16,
+              margin: '0 auto 14px',
+              display: 'grid',
+              placeItems: 'center',
+              background: 'var(--amber-soft)',
+              color: 'var(--amber)',
+              border: '1px solid var(--amber-border)',
+            }}
+          >
+            <AlertCircle size={28} />
+          </div>
+          <h2 style={{ margin: '0 0 8px', fontSize: 19 }}>Hệ thống đang bảo trì</h2>
+          <p style={{ margin: '0 0 18px', fontSize: 13.5, color: 'var(--muted)', lineHeight: 1.6 }}>
+            {maintenance.message || 'Hệ thống đang cập nhật dữ liệu, vui lòng quay lại sau ít phút.'}
+          </p>
+          <div style={{ display: 'flex', gap: 10, justifyContent: 'center' }}>
+            <button
+              className="btn"
+              onClick={async () => {
+                const m = await checkMaintenance();
+                if (m && !m.maintenanceMode) reload();
+              }}
+            >
+              <RefreshCw size={14} /> Kiểm tra lại
+            </button>
+            <button className="btn ghost" onClick={logout}>
+              <LogOut size={14} /> Đăng xuất
+            </button>
+          </div>
+          <div className="hint" style={{ marginTop: 14 }}>
+            Trang sẽ tự động mở lại ngay khi Quản trị viên hoàn tất cập nhật.
+          </div>
+        </div>
+      </div>
+    );
+  }
   const current = allowed.find(p => p.key === page) || allowed[0];
   const lowStock = data.products.filter(
     p => p.stock <= (data.settings.lowStockThreshold || 5)
@@ -501,6 +576,36 @@ function Shell() {
         </header>
 
         <div className="content">
+          {isAdmin && maintenance.maintenanceMode && (
+            <div
+              className="card mb14"
+              style={{
+                padding: '12px 16px',
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'space-between',
+                flexWrap: 'wrap',
+                gap: 10,
+                background: 'var(--amber-soft)',
+                borderColor: 'var(--amber-border)',
+                fontSize: 13,
+              }}
+            >
+              <span>
+                <b>⚠ Đang bật chế độ bảo trì:</b> Các tài khoản Quản lý đang tạm khóa. ({maintenance.message})
+              </span>
+              <button
+                className="btn sm"
+                onClick={async () => {
+                  await api.settings.update({ maintenanceMode: false });
+                  await checkMaintenance();
+                  await reload();
+                }}
+              >
+                Tắt bảo trì ngay
+              </button>
+            </div>
+          )}
           {isIosSafari && !isStandalone && !iosHintDismissed && (
             <div
               className="card mb14"
