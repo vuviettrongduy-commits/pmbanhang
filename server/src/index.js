@@ -8,7 +8,7 @@ const cors = require('cors');
 const crypto = require('crypto');
 const fs = require('fs');
 const path = require('path');
-const { db, save, nextId, initStore, DATA_DIR } = require('./store');
+const { db, save, nextId, initStore, syncRemote, DATA_DIR } = require('./store');
 const { toIso } = require('./seed');
 
 const app = express();
@@ -80,7 +80,8 @@ function priceFor(product, custType) {
 }
 
 /* ================= BOOTSTRAP ================= */
-app.get('/api/bootstrap', (req, res) => {
+app.get('/api/bootstrap', async (req, res) => {
+  await syncRemote();
   const d = db();
   const { managerPassword, ...settings } = d.settings;   // không trả mật khẩu về client
   const prodSupMap = new Map();
