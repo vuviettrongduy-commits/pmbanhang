@@ -40,7 +40,7 @@ function wholesaleOf(price) {
 function defaultSettings() {
   return {
     storeName: 'CỬA HÀNG KHIÊM LIỄU',
-    address: 'PHƯỜNG YÊN BÁI, TỈNH LAO CAI (KHU VỰC CẦU BÁCH LẪM)',
+    address: 'PHƯỜNG YÊN BÁI, TỈNH lÀO CAI (KHU VỰC CẦU BÁCH LẪM)',
     phone: '0329 410 557',
     footerNote: 'Cảm ơn Quý khách! Hẹn gặp lại!',
     lowStockThreshold: 5,
