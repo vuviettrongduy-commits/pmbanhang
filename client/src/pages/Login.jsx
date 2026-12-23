@@ -3,7 +3,7 @@
    Thiết kế hiện đại, tinh tế với hiệu ứng ánh sáng nền và icon Lucide
    ========================================================================== */
 import { useState } from 'react';
-import { Store, User, Lock, ArrowRight, ShieldCheck, AlertCircle } from 'lucide-react';
+import { Store, User, Lock, ArrowRight, AlertCircle } from 'lucide-react';
 import { api, setToken } from '../api';
 import { PasswordField } from '../components/ui';
 
@@ -32,8 +32,6 @@ export default function Login({ onSuccess, notice = '' }) {
       setBusy(false);
     }
   };
-
-  const quick = username => setForm({ username, password: '123456' });
 
   return (
     <div
@@ -190,38 +188,6 @@ export default function Login({ onSuccess, notice = '' }) {
           {busy ? 'Đang kiểm tra tài khoản…' : 'Đăng nhập'}
           {!busy && <ArrowRight size={16} />}
         </button>
-
-        {/* Quick demo accounts */}
-        <div
-          style={{
-            marginTop: 24,
-            paddingTop: 18,
-            borderTop: '1px solid var(--line)',
-          }}
-        >
-          <div style={{ fontSize: 11.5, color: 'var(--muted)', marginBottom: 8, fontWeight: 550 }}>
-            Tài khoản mẫu thử nghiệm (Mật khẩu: <b>123456</b>):
-          </div>
-          <div style={{ display: 'flex', gap: 8 }}>
-            <button
-              type="button"
-              className="btn ghost sm"
-              style={{ flex: 1, justifyContent: 'center' }}
-              onClick={() => quick('admin')}
-            >
-              <ShieldCheck size={14} style={{ color: 'var(--primary)' }} />
-              <span>admin (Quản trị)</span>
-            </button>
-            <button
-              type="button"
-              className="btn ghost sm"
-              style={{ flex: 1, justifyContent: 'center' }}
-              onClick={() => quick('quanly')}
-            >
-              <span>quanly (Quản lý)</span>
-            </button>
-          </div>
-        </div>
       </form>
     </div>
   );
