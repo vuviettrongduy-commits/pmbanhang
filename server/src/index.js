@@ -1393,6 +1393,16 @@ app.put('/api/users/:id', adminOnly, (req, res) => {
   if (!u) return res.status(404).json({ error: 'Không tìm thấy người dùng' });
   const b = req.body || {};
 
+  if (b.username !== undefined) {
+    const nextUsername = String(b.username || '').trim().toLowerCase();
+    if (!/^[a-z0-9_.-]{3,}$/.test(nextUsername)) {
+      return res.status(400).json({ error: 'Tên đăng nhập tối thiểu 3 ký tự, chỉ chữ thường/số/._-' });
+    }
+    if (d.users.some(x => x.id !== u.id && x.username.toLowerCase() === nextUsername)) {
+      return res.status(400).json({ error: 'Tên đăng nhập đã tồn tại' });
+    }
+    u.username = nextUsername;
+  }
   if (b.name !== undefined) u.name = String(b.name).trim();
   if (b.role !== undefined) {
     // Không cho hạ quyền admin cuối cùng

@@ -74,8 +74,8 @@ export default function Users({ me }) {
 
   const submit = async () => {
     setErr('');
+    if (!form.username.trim()) { setErr('Nhập tên đăng nhập'); return; }
     if (modal.mode === 'add') {
-      if (!form.username.trim()) { setErr('Nhập tên đăng nhập'); return; }
       if (form.password.length < 6) { setErr('Mật khẩu phải có ít nhất 6 ký tự'); return; }
     }
     if (form.password) {
@@ -87,7 +87,7 @@ export default function Users({ me }) {
         await api.users.create(form);
         toast('Đã thêm tài khoản');
       } else {
-        const body = { name: form.name, role: form.role, active: form.active };
+        const body = { username: form.username.trim(), name: form.name, role: form.role, active: form.active };
         if (form.password) body.password = form.password;
         await api.users.update(modal.id, body);
         toast('Đã cập nhật tài khoản');
@@ -298,7 +298,6 @@ export default function Users({ me }) {
             <div>
               <label className="lbl">Tên đăng nhập *</label>
               <input className="field" value={form.username} autoFocus
-                disabled={modal.mode === 'edit'}
                 onChange={e => setForm(f => ({ ...f, username: e.target.value }))}
                 placeholder="vd: nhanvien1" />
             </div>
