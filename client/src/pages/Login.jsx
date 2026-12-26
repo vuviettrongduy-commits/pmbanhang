@@ -8,7 +8,7 @@ import { api, setToken } from '../api';
 import { PasswordField } from '../components/ui';
 
 export default function Login({ onSuccess, notice = '' }) {
-  const [form, setForm] = useState({ username: 'admin', password: '' });
+  const [form, setForm] = useState({ username: '', password: '' });
   const [err, setErr] = useState('');
   const [busy, setBusy] = useState(false);
 
@@ -117,6 +117,7 @@ export default function Login({ onSuccess, notice = '' }) {
               className="field"
               style={{ paddingLeft: 38 }}
               autoFocus
+              autoComplete="off"
               value={form.username}
               onChange={e => set('username', e.target.value)}
               placeholder="Nhập tên đăng nhập"
