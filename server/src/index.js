@@ -61,8 +61,106 @@ app.use('/api', (req, res, next) => {
 });
 
 // Mọi API đều phải đăng nhập, trừ API đăng nhập & kiểm tra bảo trì
+const GATE_OPEN_PATHS = new Set([
+  '/api/maintenance',
+  '/api/gate',
+  '/manifest.webmanifest',
+  '/sw.js',
+  '/icon.svg',
+  '/icon-192.png',
+  '/icon-512.png',
+]);
+
+function parseCookies(header = '') {
+  const out = {};
+  for (const part of String(header).split(';')) {
+    const idx = part.indexOf('=');
+    if (idx > 0) out[part.slice(0, idx).trim()] = decodeURIComponent(part.slice(idx + 1).trim());
+  }
+  return out;
+}
+
+function timingSafeStrEq(a, b) {
+  const ba = Buffer.from(String(a || ''), 'utf8');
+  const bb = Buffer.from(String(b || ''), 'utf8');
+  return ba.length === bb.length && ba.length > 0 && crypto.timingSafeEqual(ba, bb);
+}
+
+function setGateCookie(res, req, gateToken) {
+  const attrs = [
+    `pmbh_gate=${encodeURIComponent(gateToken)}`,
+    'Path=/',
+    `Max-Age=${90 * 24 * 3600}`,
+    'HttpOnly',
+    'SameSite=Lax',
+  ];
+  if (req.secure) attrs.push('Secure');
+  res.setHeader('Set-Cookie', attrs.join('; '));
+}
+
+const GATE_HTML = `<!doctype html>
+<html lang="vi"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Truy cập nội bộ</title>
+<style>
+  body{margin:0;min-height:100vh;display:grid;place-items:center;background:#0f172a;font-family:system-ui,-apple-system,sans-serif;color:#f8fafc;padding:20px}
+  .box{width:100%;max-width:360px;background:#1e293b;border:1px solid rgba(255,255,255,.1);border-radius:14px;padding:26px;box-shadow:0 20px 40px rgba(0,0,0,.4)}
+  h1{margin:0 0 6px;font-size:18px}p{margin:0 0 16px;font-size:13px;color:#94a3b8;line-height:1.5}
+  input{width:100%;box-sizing:border-box;padding:10px 12px;border-radius:8px;border:1px solid #334155;background:#0f172a;color:#fff;font-size:14px;margin-bottom:10px;outline:none}
+  input:focus{border-color:#6366f1}
+  button{width:100%;padding:10px;border:0;border-radius:8px;background:#4f46e5;color:#fff;font-weight:600;font-size:14px;cursor:pointer}
+  button:hover{background:#4338ca}
+  .err{color:#fca5a5;font-size:12.5px;margin-top:8px;min-height:18px}
+</style></head>
+<body><form class="box" onsubmit="go(event)">
+  <h1>Hệ thống nội bộ</h1>
+  <p>Trang này được bảo vệ riêng tư. Nhập mã truy cập để tiếp tục.</p>
+  <input id="k" type="password" placeholder="Nhập mã truy cập..." autofocus required>
+  <button type="submit">Mở khóa</button>
+  <div class="err" id="e"></div>
+</form>
+<script>
+async function go(ev){ev.preventDefault();var e=document.getElementById('e');e.textContent='';
+  try{var r=await fetch('/api/gate',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({key:document.getElementById('k').value})});
+  var d=await r.json();if(!r.ok){e.textContent=d.error||'Mã không đúng';return;}location.reload();}catch{e.textContent='Lỗi kết nối';}}
+</script></body></html>`;
+
+app.post('/api/gate', (req, res) => {
+  const accessKey = String(process.env.ACCESS_KEY || '').trim();
+  if (!accessKey) return res.json({ ok: true });
+  const key = String((req.body || {}).key || '').trim();
+  if (!timingSafeStrEq(key, accessKey)) {
+    logAudit(req, 'GATE_FAIL', 'Nhập sai mã truy cập riêng tư', 'warn');
+    save();
+    return res.status(403).json({ error: 'Mã truy cập không đúng' });
+  }
+  const gateToken = crypto.createHmac('sha256', accessKey).update('pmbh_gate_v1').digest('hex');
+  setGateCookie(res, req, gateToken);
+  return res.json({ ok: true });
+});
+
+app.use((req, res, next) => {
+  const accessKey = String(process.env.ACCESS_KEY || '').trim();
+  if (!accessKey) return next();
+  if (GATE_OPEN_PATHS.has(req.path)) return next();
+
+  const gateToken = crypto.createHmac('sha256', accessKey).update('pmbh_gate_v1').digest('hex');
+  const cookies = parseCookies(req.headers.cookie);
+  if (timingSafeStrEq(cookies.pmbh_gate, gateToken)) return next();
+
+  const qKey = String(req.query?.key || '').trim();
+  if (qKey && timingSafeStrEq(qKey, accessKey)) {
+    setGateCookie(res, req, gateToken);
+    return res.redirect(302, req.path || '/');
+  }
+
+  if (req.path.startsWith('/api')) {
+    return res.status(403).json({ error: 'Cần mã truy cập riêng tư' });
+  }
+  return res.status(403).type('html').send(GATE_HTML);
+});
+
 app.use('/api', (req, res, next) => {
-  if (req.path === '/auth/login' || req.path === '/maintenance') return next();
+  if (req.path === '/auth/login' || req.path === '/maintenance' || req.path === '/gate') return next();
   return auth(req, res, () => {
     const st = db().settings || {};
     if (st.maintenanceMode && req.user?.role !== 'admin' && !['/auth/logout', '/auth/me'].includes(req.path)) {
