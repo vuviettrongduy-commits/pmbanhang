@@ -951,8 +951,26 @@ app.get('/api/payments', (req, res) => {
 });
 
 /* ================= HÓA ĐƠN ================= */
+const CANCEL_RETENTION_MS = 7 * 24 * 3600 * 1000;
+
+/** Tự động xoá các hóa đơn đã huỷ quá 7 ngày */
+function purgeExpiredCancelledInvoices(d) {
+  if (!Array.isArray(d.invoices)) return 0;
+  const now = Date.now();
+  const before = d.invoices.length;
+  d.invoices = d.invoices.filter(inv => {
+    if (inv.status !== 'cancel') return true;
+    const raw = inv.canceledAt || (inv.date ? `${inv.date}T23:59:59Z` : '');
+    const ts = raw ? new Date(raw).getTime() : 0;
+    if (!Number.isFinite(ts) || ts <= 0) return false;
+    return now - ts <= CANCEL_RETENTION_MS;
+  });
+  return before - d.invoices.length;
+}
+
 app.get('/api/invoices', (req, res) => {
   const d = db();
+  if (purgeExpiredCancelledInvoices(d) > 0) save();
   const { from = '', to = '', q = '', status = '' } = req.query;
   let list = filterInvoices(d.invoices, from, to, true);
   if (status === 'debt') {
@@ -1126,6 +1144,7 @@ app.patch('/api/invoices/:id/cancel', (req, res) => {
     if (c) c.debt = Math.max(0, round(c.debt - debt));
   }
   inv.status = 'cancel';
+  inv.canceledAt = new Date().toISOString();
   logAudit(req, 'INVOICE_CANCEL', `Huỷ hóa đơn ${inv.id} (${inv.customer}, ${inv.total}đ)`, 'warn');
   save();
   res.json(inv);
@@ -1631,7 +1650,10 @@ function start(port, tried = 0) {
 }
 
 initStore()
-  .then(() => start(PORT))
+  .then(() => {
+    if (purgeExpiredCancelledInvoices(db()) > 0) save();
+    start(PORT);
+  })
   .catch(err => {
     console.error('Không khởi tạo được dữ liệu:', err.message);
     process.exit(1);

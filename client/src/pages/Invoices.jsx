@@ -128,7 +128,7 @@ export default function Invoices({ settings = {}, customers = [], isAdmin = fals
         </button>
       </div>
 
-      <Card title="Hóa đơn bán" sub={`${list.length} bản ghi`}>
+      <Card title="Hóa đơn bán" sub={`${list.length} bản ghi · hóa đơn đã huỷ tự xoá sau 7 ngày`}>
         {loading ? (
           <div style={{ padding: 30, textAlign: 'center', color: 'var(--muted)' }}>Đang tải…</div>
         ) : !list.length ? (
